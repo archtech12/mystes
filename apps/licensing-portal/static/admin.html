@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nurix Admin — STES 2.0 Licensing Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: Inter, system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <!-- Login View -->
+  <div id="login-view" class="min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black text-lg">N</div>
+        <div>
+          <h1 class="text-lg font-bold text-white">Nurix Administration</h1>
+          <p class="text-xs text-slate-400">Restricted Licensing &amp; Signing Console</p>
+        </div>
+      </div>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Admin Passkey</label>
+          <input id="login-password" type="password" required placeholder="Enter admin password"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          <p class="text-[11px] text-slate-500 mt-1.5">Default local passkey: <code class="text-slate-300">nurix-admin-2026</code></p>
+        </div>
+        <div id="login-error" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2"></div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white transition">
+          Sign In as NURIX_ADMIN
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main Portal View -->
+  <div id="portal-view" class="hidden min-h-screen flex flex-col">
+    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black">N</div>
+          <div>
+            <div class="text-sm font-bold text-white">Nurix Admin Console</div>
+            <div class="text-[11px] text-slate-400">Ed25519 Authority · <span id="hdr-key-id" class="text-emerald-400 font-mono">...</span></div>
+          </div>
+        </div>
+        <nav class="flex flex-wrap items-center gap-1.5">
+          <button data-tab="overview" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white">Overview</button>
+          <button data-tab="sign" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Sign .stes-req</button>
+          <button data-tab="licences" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Customers &amp; Licences</button>
+          <button data-tab="payments" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Payments</button>
+          <button data-tab="devices" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Devices</button>
+          <button id="logout-btn" class="ml-3 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-500/10 border border-rose-500/20">Logout</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-6">
+      <!-- Overview Tab -->
+      <section id="tab-overview" class="tab-panel space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="text-xs text-slate-400">Customers</div>
+            <div id="stat-customers" class="text-3xl font-extrabold text-white mt-1">0</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="text-xs text-slate-400">Active Licences</div>
+            <div id="stat-licences" class="text-3xl font-extrabold text-emerald-400 mt-1">0</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="text-xs text-slate-400">Activated Devices</div>
+            <div id="stat-devices" class="text-3xl font-extrabold text-sky-400 mt-1">0</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="text-xs text-slate-400">Pending Payments</div>
+            <div id="stat-payments" class="text-3xl font-extrabold text-amber-400 mt-1">0</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="text-xs text-slate-400">Signing Key</div>
+            <div id="stat-key" class="text-xs font-bold text-emerald-400 mt-2">Checking...</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <h2 class="text-sm font-bold text-white mb-4">Audit Log</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-2 pr-4">Time (UTC)</th>
+                  <th class="py-2 pr-4">Action</th>
+                  <th class="py-2 pr-4">Actor</th>
+                  <th class="py-2">Summary</th>
+                </tr>
+              </thead>
+              <tbody id="overview-logs" class="divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sign .stes-req Tab -->
+      <section id="tab-sign" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h2 class="text-base font-bold text-white">Admin Offline Signer (.stes-req → .stes-lic)</h2>
+          <input id="req-file" type="file" accept=".stes-req,.json" class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-emerald-400" />
+          <textarea id="req-json" rows="6" placeholder='{"device_pubkey": "...", "hostname_label": "SHOP-PC", "device_role": "STANDALONE"}' class="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-slate-200"></textarea>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select id="sign-customer-select" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"></select>
+            <select id="sign-edition" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white">
+              <option value="PRO" selected>PRO</option>
+              <option value="STANDARD">STANDARD</option>
+              <option value="ENTERPRISE">ENTERPRISE</option>
+            </select>
+            <input id="sign-cust-name" type="text" placeholder="New Customer Name" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+            <input id="sign-biz-name" type="text" placeholder="New Business Name" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <input id="sign-days" type="number" value="365" min="1" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+            <input id="sign-offline-days" type="number" value="30" min="1" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+            <input id="sign-grace-days" type="number" value="15" min="0" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+          </div>
+          <div id="sign-error" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2"></div>
+          <button id="sign-submit-btn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">Sign &amp; Download .stes-lic</button>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-white">Signed Output</h3>
+            <button id="download-lic-btn" class="hidden px-3 py-1 rounded-lg bg-emerald-600/20 text-emerald-400 text-xs font-semibold">Download Again</button>
+          </div>
+          <pre id="signed-output" class="flex-1 p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-[11px] text-emerald-300 overflow-auto max-h-[460px]">Waiting for signature...</pre>
+        </div>
+      </section>
+
+      <!-- Customers & Licences Tab -->
+      <section id="tab-licences" class="tab-panel hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form id="create-customer-form" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 class="text-sm font-bold text-white">1. Add Customer</h3>
+            <div class="grid grid-cols-2 gap-3">
+              <input id="cust-name" required placeholder="Contact Name" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+              <input id="cust-biz" required placeholder="Business Name" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+              <input id="cust-email" placeholder="Email" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+              <input id="cust-phone" placeholder="Phone" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white">Create Customer</button>
+          </form>
+          <form id="create-licence-form" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h3 class="text-sm font-bold text-white">2. Issue Licence Key</h3>
+            <div class="grid grid-cols-2 gap-3">
+              <select id="lic-customer" required class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white col-span-2"></select>
+              <select id="lic-edition" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white">
+                <option value="PRO">PRO</option>
+                <option value="STANDARD">STANDARD</option>
+                <option value="ENTERPRISE">ENTERPRISE</option>
+              </select>
+              <input id="lic-seats" type="number" value="3" min="1" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+              <input id="lic-days" type="number" value="365" min="1" class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white" />
+              <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Generate Key</button>
+            </div>
+          </form>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
+          <table class="w-full text-xs text-left">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr><th class="py-2 pr-4">Licence Code</th><th class="py-2 pr-4">Business</th><th class="py-2 pr-4">Edition</th><th class="py-2 pr-4">Seats</th><th class="py-2 pr-4">Status</th><th class="py-2 pr-4">Expires</th><th class="py-2">Actions</th></tr>
+            </thead>
+            <tbody id="licences-table" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Payments Tab -->
+      <section id="tab-payments" class="tab-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
+        <h3 class="text-sm font-bold text-white mb-4">Customer Payment Submissions</h3>
+        <table class="w-full text-xs text-left">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr><th class="py-2 pr-4">Business</th><th class="py-2 pr-4">Edition</th><th class="py-2 pr-4">Amount</th><th class="py-2 pr-4">Reference</th><th class="py-2 pr-4">Status</th><th class="py-2">Action</th></tr>
+          </thead>
+          <tbody id="payments-table" class="divide-y divide-slate-800/60"></tbody>
+        </table>
+      </section>
+
+      <!-- Devices Tab -->
+      <section id="tab-devices" class="tab-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
+        <h3 class="text-sm font-bold text-white mb-4">Registered Devices</h3>
+        <table class="w-full text-xs text-left">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr><th class="py-2 pr-4">Hostname</th><th class="py-2 pr-4">Business</th><th class="py-2 pr-4">Role</th><th class="py-2 pr-4">Licence</th><th class="py-2 pr-4">Seq</th><th class="py-2 pr-4">Status</th><th class="py-2">Action</th></tr>
+          </thead>
+          <tbody id="devices-table" class="divide-y divide-slate-800/60"></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    let token = localStorage.getItem("nurix_portal_token") || "";
+    let lastSignedData = null;
+
+    async function api(path, opts = {}) {
+      const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(path, { ...opts, headers });
+      if (res.status === 401 && path !== "/api/admin/login") { logout(); throw new Error("Session expired"); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+      return data;
+    }
+
+    function showPortal() {
+      document.getElementById("login-view").classList.add("hidden");
+      document.getElementById("portal-view").classList.remove("hidden");
+      refreshAll();
+    }
+
+    function logout() {
+      token = "";
+      localStorage.removeItem("nurix_portal_token");
+      document.getElementById("portal-view").classList.add("hidden");
+      document.getElementById("login-view").classList.remove("hidden");
+    }
+
+    document.getElementById("logout-btn").onclick = logout;
+    document.getElementById("login-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("login-error");
+      err.classList.add("hidden");
+      try {
+        const res = await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password: document.getElementById("login-password").value }) });
+        token = res.token;
+        localStorage.setItem("nurix_portal_token", token);
+        showPortal();
+      } catch (ex) { err.textContent = ex.message; err.classList.remove("hidden"); }
+    };
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.className = "tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800");
+        btn.className = "tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white";
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.remove("hidden");
+      };
+    });
+
+    async function refreshAll() {
+      const [overview, customers, licences, devices, payments] = await Promise.all([
+        api("/api/admin/overview"),
+        api("/api/admin/customers"),
+        api("/api/admin/licences"),
+        api("/api/admin/devices"),
+        api("/api/admin/payments"),
+      ]);
+
+      document.getElementById("hdr-key-id").textContent = overview.key_id;
+      document.getElementById("stat-customers").textContent = overview.customers;
+      document.getElementById("stat-licences").textContent = `${overview.licences_active} / ${overview.licences_total}`;
+      document.getElementById("stat-devices").textContent = overview.devices_active;
+      document.getElementById("stat-payments").textContent = overview.pending_payments;
+      document.getElementById("stat-key").textContent = overview.key_ready ? `${overview.key_id} (Ready)` : "Key Missing!";
+
+      document.getElementById("overview-logs").innerHTML = overview.recent_logs.map((l) => `
+        <tr><td class="py-2 pr-4 font-mono text-slate-400">${l.created_at.slice(0, 19).replace("T", " ")}</td><td class="py-2 pr-4 font-semibold text-emerald-400">${l.action}</td><td class="py-2 pr-4">${l.actor}</td><td class="py-2">${l.summary}</td></tr>
+      `).join("") || `<tr><td colspan="4" class="py-4 text-slate-500">No activity yet.</td></tr>`;
+
+      const custOpts = customers.map((c) => `<option value="${c.id}">${c.business_name} (${c.name})</option>`).join("");
+      document.getElementById("sign-customer-select").innerHTML = `<option value="">-- Create New Customer --</option>${custOpts}`;
+      document.getElementById("lic-customer").innerHTML = custOpts || `<option value="">Create a customer first</option>`;
+
+      document.getElementById("licences-table").innerHTML = licences.map((l) => `
+        <tr>
+          <td class="py-2.5 pr-4 font-mono font-bold text-emerald-400">${l.licence_code}</td>
+          <td class="py-2.5 pr-4">${l.business_name}</td>
+          <td class="py-2.5 pr-4">${l.edition}</td>
+          <td class="py-2.5 pr-4">${l.used_seats} / ${l.max_seats}</td>
+          <td class="py-2.5 pr-4">${l.status}</td>
+          <td class="py-2.5 pr-4 font-mono text-slate-400">${l.expires_at.slice(0, 10)}</td>
+          <td class="py-2.5 space-x-2">
+            ${l.status === "ACTIVE" ? `<button onclick="setLicStatus('${l.id}','SUSPENDED')" class="text-amber-400 hover:underline">Suspend</button>` : `<button onclick="setLicStatus('${l.id}','ACTIVE')" class="text-emerald-400 hover:underline">Activate</button>`}
+            <button onclick="setLicStatus('${l.id}','REVOKED')" class="text-rose-400 hover:underline">Revoke</button>
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="7" class="py-4 text-slate-500">No licences yet.</td></tr>`;
+
+      document.getElementById("payments-table").innerHTML = payments.map((p) => `
+        <tr>
+          <td class="py-2.5 pr-4">${p.business_name}</td>
+          <td class="py-2.5 pr-4">${p.edition}</td>
+          <td class="py-2.5 pr-4">₦${Number(p.amount_ngn).toLocaleString()}</td>
+          <td class="py-2.5 pr-4 font-mono">${p.reference}</td>
+          <td class="py-2.5 pr-4">${p.status}</td>
+          <td class="py-2.5">${p.status === "PENDING" ? `<button onclick="confirmPay('${p.id}')" class="text-emerald-400 hover:underline font-semibold">Confirm &amp; Issue Licence</button>` : "Confirmed"}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="6" class="py-4 text-slate-500">No payments yet.</td></tr>`;
+
+      document.getElementById("devices-table").innerHTML = devices.map((d) => `
+        <tr>
+          <td class="py-2.5 pr-4 font-semibold">${d.hostname_label || d.id}</td>
+          <td class="py-2.5 pr-4">${d.business_name}</td>
+          <td class="py-2.5 pr-4">${d.device_role}</td>
+          <td class="py-2.5 pr-4 font-mono text-slate-400">${d.licence_code || "-"}</td>
+          <td class="py-2.5 pr-4">${d.sequence_num}</td>
+          <td class="py-2.5 pr-4">${d.status}</td>
+          <td class="py-2.5">${d.status === "ACTIVE" ? `<button onclick="deactDevice('${d.id}')" class="text-rose-400 hover:underline">Deactivate</button>` : "-"}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="7" class="py-4 text-slate-500">No devices yet.</td></tr>`;
+    }
+
+    window.setLicStatus = async (id, status) => { await api(`/api/admin/licences/${id}/status?status=${status}`, { method: "POST" }); refreshAll(); };
+    window.deactDevice = async (id) => { await api(`/api/admin/devices/${id}/deactivate`, { method: "POST" }); refreshAll(); };
+    window.confirmPay = async (id) => { await api(`/api/admin/payments/${id}/confirm`, { method: "POST" }); refreshAll(); };
+
+    document.getElementById("create-customer-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api("/api/admin/customers", { method: "POST", body: JSON.stringify({ name: document.getElementById("cust-name").value, business_name: document.getElementById("cust-biz").value, email: document.getElementById("cust-email").value || null, phone: document.getElementById("cust-phone").value || null }) });
+      e.target.reset(); refreshAll();
+    };
+    document.getElementById("create-licence-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api("/api/admin/licences", { method: "POST", body: JSON.stringify({ customer_id: document.getElementById("lic-customer").value, edition: document.getElementById("lic-edition").value, max_seats: Number(document.getElementById("lic-seats").value), duration_days: Number(document.getElementById("lic-days").value) }) });
+      refreshAll();
+    };
+    document.getElementById("req-file").onchange = async (e) => { const f = e.target.files?.[0]; if (f) document.getElementById("req-json").value = await f.text(); };
+    function downloadLic(data) { const b = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }); const u = URL.createObjectURL(b); const a = document.createElement("a"); a.href = u; a.download = `${data.entitlement.business_id || "stes"}.stes-lic`; a.click(); URL.revokeObjectURL(u); }
+    document.getElementById("download-lic-btn").onclick = () => lastSignedData && downloadLic(lastSignedData);
+    document.getElementById("sign-submit-btn").onclick = async () => {
+      const err = document.getElementById("sign-error"); err.classList.add("hidden");
+      try {
+        const signed = await api("/api/admin/offline-sign", { method: "POST", body: JSON.stringify({ request_payload: JSON.parse(document.getElementById("req-json").value), customer_id: document.getElementById("sign-customer-select").value || null, customer_name: document.getElementById("sign-cust-name").value || null, business_name: document.getElementById("sign-biz-name").value || null, edition: document.getElementById("sign-edition").value, days: Number(document.getElementById("sign-days").value), offline_days: Number(document.getElementById("sign-offline-days").value), grace_days: Number(document.getElementById("sign-grace-days").value) }) });
+        lastSignedData = signed; document.getElementById("signed-output").textContent = JSON.stringify(signed, null, 2); document.getElementById("download-lic-btn").classList.remove("hidden"); downloadLic(signed); refreshAll();
+      } catch (ex) { err.textContent = ex.message; err.classList.remove("hidden"); }
+    };
+
+    if (token) showPortal();
+  </script>
+</body>
+</html>

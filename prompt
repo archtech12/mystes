@@ -1,0 +1,323 @@
+# STES — POS CART UNIT SELECTION AND COMPACT RECEIPT HEADER
+
+Act as a senior POS engineer, ERP business-logic engineer and UI/UX specialist.
+
+Implement two improvements to the existing STES application:
+
+1. Product-specific unit selection and conversion directly inside the POS cart.
+2. A redesigned, space-efficient receipt header using horizontal rows and two-column layouts.
+
+Do not build isolated demonstrations. Integrate both improvements with the existing database, inventory, UOM, POS, sales, receipt and reporting modules.
+
+Preserve existing functionality and data.
+
+# PART A — UNIT SELECTION INSIDE THE POS CART
+
+## 1. Product-specific available units
+
+When a cashier adds a product to the cart, show the product's permitted selling units directly in that cart line.
+
+For example:
+
+Product: Bottled Water
+- Base unit: Piece
+- Pack: 12 pieces
+- Carton: 24 pieces
+
+The cashier should be able to select:
+- Piece
+- Pack
+- Carton
+
+Only display units configured and permitted for that particular product.
+
+Do not display unrelated units from the global unit library.
+
+## 2. Cart layout
+
+Every cart line should support:
+
+- Product name.
+- Unit selector.
+- Quantity input.
+- Unit selling price.
+- Line discount, if permitted.
+- Line total.
+- Remove item action.
+
+Changing one product's unit must not change the units of other cart items.
+
+The unit selector must remain accessible after the product has been added to the cart.
+
+Quantity must be editable without removing and re-adding the product.
+
+## 3. Conversion behavior
+
+Use the product's base stock unit as the authoritative inventory unit.
+
+Example:
+
+Product: Bottled Water
+Base unit: Piece
+Pack = 12 pieces
+Carton = 24 pieces
+
+If the cashier enters:
+
+2 Cartons
+
+The cart should calculate:
+
+- Entered quantity: 2
+- Selected unit: Carton
+- Conversion factor: 24
+- Base quantity: 48 pieces
+
+If the cashier changes the selected unit from Carton to Piece, preserve the physical stock quantity.
+
+The cart should automatically change:
+
+- Quantity: 48
+- Unit: Piece
+- Conversion factor: 1
+- Base quantity: 48 pieces
+
+Do not retain quantity 2 when switching from 2 cartons to pieces, because that would silently change the physical quantity being sold.
+
+If the existing base quantity cannot be represented exactly in the selected unit, do not silently round it. Respect the product's fractional-quantity policy and provide clear validation.
+
+After the unit is changed, allow the cashier to edit the quantity normally.
+
+## 4. Pricing
+
+Every packaging unit may have its own selling price.
+
+For example:
+- Piece: ₦100
+- Pack: ₦1,100
+- Carton: ₦2,100
+
+When the cashier changes the unit:
+
+- Retrieve the configured selling price for the selected unit.
+- Recalculate the line total.
+- Update the displayed unit price.
+- Clearly display the updated total.
+- Do not assume that the price per piece multiplied by the conversion factor must equal the carton price.
+
+A configured carton price may include a wholesale discount.
+
+If manual price overrides are supported, enforce the relevant permission and record the override in the transaction.
+
+Do not allow the AI or frontend to invent authoritative prices.
+
+## 5. Inventory validation
+
+Stock availability must be validated using base quantities.
+
+Example:
+
+Available stock = 120 pieces.
+
+Cart:
+- 2 cartons = 48 pieces.
+- 3 packs = 36 pieces.
+- 10 pieces = 10 pieces.
+
+Total stock requirement = 94 pieces.
+
+Remaining stock after checkout = 26 pieces.
+
+Prevent checkout when the total required quantity exceeds available stock.
+
+Recalculate availability when the cashier changes quantity, unit or cart contents.
+
+Use appropriate transaction locking or database transaction controls to prevent concurrent sales from overselling stock.
+
+## 6. Transaction integrity
+
+When a sale is completed, save the following for each line:
+
+- Product ID.
+- Selected selling unit ID.
+- Entered quantity.
+- Conversion factor at transaction time.
+- Base quantity deducted.
+- Unit selling price at transaction time.
+- Discount.
+- Line total.
+
+Historical transactions must remain accurate if the product's packaging configuration or selling prices change later.
+
+Do not recalculate old sales using current packaging conversions.
+
+## 7. Receipt integration
+
+The receipt must display the unit and quantity actually sold.
+
+Examples:
+
+2 Cartons × ₦2,100 = ₦4,200
+
+48 Pieces × ₦100 = ₦4,800
+
+Do not display only the base unit if the cashier sold cartons or packs.
+
+The receipt should clearly communicate the actual transaction.
+
+## 8. Acceptance tests
+
+Test:
+1. Add a product and select Piece.
+2. Change Piece to Pack.
+3. Change Pack to Carton.
+4. Enter 2 Cartons and verify 48 base pieces.
+5. Switch to Piece and verify quantity becomes 48.
+6. Verify the correct price is loaded for each unit.
+7. Edit quantity after changing units.
+8. Add different products with different unit configurations.
+9. Validate combined cart stock requirements.
+10. Prevent overselling.
+11. Complete checkout and inspect saved sale-line data.
+12. Reprint the receipt and verify the original selling unit is preserved.
+13. Change a product's conversion factor and verify old transactions remain unchanged.
+14. Test fractional conversions where permitted.
+15. Test returns using the original transaction unit and conversion factor.
+
+# PART B — COMPACT RECEIPT HEADER REDESIGN
+
+The current receipt header occupies too much vertical space.
+
+Redesign it to be compact, professional and space-efficient.
+
+Do not remove important business identity or invoice information.
+
+## 1. Business identity section
+
+Use a structured header.
+
+Suggested arrangement:
+
+Row 1:
+- Business logo.
+- Business name.
+- Optional business description.
+
+Row 2:
+- Business address.
+
+Row 3:
+- Telephone number | Email address.
+
+Row 4:
+- Registration number | Tax identification number, when configured.
+
+Use a two-column grid wherever appropriate.
+
+Telephone and email should appear horizontally on the same line when they fit.
+
+Do not place every business detail on a separate vertical line.
+
+## 2. Invoice information section
+
+Use a compact two-column layout.
+
+Example:
+
+| Invoice No. | Date |
+|---|---|
+| INV-000123 | 30 Nov 2026 |
+
+| Customer | Cashier |
+|---|---|
+| Walk-in Customer | Musa |
+
+Include additional information only when applicable.
+
+Do not print the invoice number twice.
+
+Do not duplicate business registration details.
+
+Do not create blank rows for optional fields that have no values.
+
+## 3. Receipt item table
+
+Maintain a clear item table with:
+
+- S/N.
+- Description.
+- Quantity.
+- Unit.
+- Rate.
+- Amount.
+
+For thermal receipts, adapt the table to the available paper width without clipping values.
+
+The selected selling unit must appear in the receipt.
+
+## 4. Paper-size-specific layouts
+
+Implement responsive print layouts for:
+
+- A4.
+- A5.
+- 80mm thermal.
+- 58mm thermal.
+
+A4/A5 should make proper use of two-column layouts.
+
+80mm/58mm layouts should be compact and readable.
+
+For narrow paper, keep telephone and email on the same line only where they fit. Otherwise wrap safely without clipping or overlapping text.
+
+Ensure the receipt height grows dynamically with its contents.
+
+The grand total, payment information and footer must remain inside the printable receipt area.
+
+## 5. Print verification
+
+Verify:
+- In-app preview.
+- PDF export.
+- Windows print preview.
+- Print-to-PDF.
+- Long business names.
+- Long addresses.
+- Long email addresses.
+- Missing optional business fields.
+- Large product lists.
+- Long product descriptions.
+- Multiple payments where supported.
+- A4/A5 pagination.
+- 80mm/58mm thermal output.
+
+Printing must render only the receipt, not the entire STES interface.
+
+Reprinting must never create a new transaction.
+
+# PART C — ENGINEERING AND DELIVERY
+
+First inspect the existing UOM models, POS cart state, pricing services, inventory deduction logic, sales transaction models and receipt templates.
+
+Reuse existing functionality wherever possible.
+
+Do not duplicate conversion logic between the frontend and backend.
+
+The backend must remain authoritative for:
+- Conversion validation.
+- Pricing validation.
+- Stock validation.
+- Transaction creation.
+- Inventory deduction.
+
+Update automated tests and add end-to-end tests.
+
+Document:
+- What was changed.
+- Which files were modified.
+- Database migrations, if any.
+- Tests executed.
+- Actual test results.
+- Remaining limitations.
+
+Do not report the feature as complete merely because the interface displays a unit dropdown or the production build succeeds.

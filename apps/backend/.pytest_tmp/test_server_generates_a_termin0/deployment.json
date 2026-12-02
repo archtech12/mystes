@@ -1,0 +1,9 @@
+{
+  "configured": true,
+  "mode": "server",
+  "server_host": "192.168.1.9",
+  "server_port": 8765,
+  "client_server_url": null,
+  "server_pairing_token": "r3LxUf35smws5ZMRPGVNmMpoQ_84tlyolWUFuJla53g",
+  "client_pairing_token": null
+}

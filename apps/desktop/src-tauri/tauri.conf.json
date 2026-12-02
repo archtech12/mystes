@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "STES 2.0",
+  "version": "2.0.0",
+  "identifier": "com.nurix.stes",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "STES 2.0 — SmartTrade",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600,
+        "fullscreen": false,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": ["icons/icon.ico"],
+    "externalBin": ["binaries/stes-backend"],
+    "publisher": "Nurix Solution",
+    "copyright": "© 2026 Nurix Solution. All rights reserved.",
+    "shortDescription": "SmartTrade Enterprise System v2.0 — Offline-first POS & ERP",
+    "longDescription": "STES 2.0 is a commercial offline-first ERP and POS system by Nurix Solution for retail and wholesale businesses.",
+    "windows": {
+      "nsis": {
+        "installMode": "both"
+      }
+    }
+  }
+}

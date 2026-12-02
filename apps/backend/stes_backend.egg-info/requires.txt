@@ -1,0 +1,12 @@
+fastapi<1,>=0.115
+uvicorn[standard]<1,>=0.30
+sqlalchemy<3,>=2.0
+alembic<2,>=1.13
+pydantic-settings<3,>=2.5
+httpx<1,>=0.27
+google-generativeai<1,>=0.8
+
+[dev]
+pytest<9,>=8
+httpx<1,>=0.27
+ruff<1,>=0.6

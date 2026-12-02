@@ -1,0 +1,8 @@
+[build]
+# Keep Cargo's generated executables outside Vite's project root. On Windows,
+# this avoids file-watcher locks while Tauri rebuilds Rust dependencies.
+target-dir = "../../../.cargo-target"
+jobs = 1
+
+[env]
+RUST_MIN_STACK = "33554432"

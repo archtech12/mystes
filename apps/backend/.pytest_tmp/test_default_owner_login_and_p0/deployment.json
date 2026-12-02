@@ -1,0 +1,9 @@
+{
+  "configured": true,
+  "mode": "standalone",
+  "server_host": "127.0.0.1",
+  "server_port": 8765,
+  "client_server_url": null,
+  "server_pairing_token": null,
+  "client_pairing_token": null
+}

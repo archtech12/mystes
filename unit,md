@@ -1,0 +1,214 @@
+# STES — Implement Additional Charges in POS Checkout
+
+Act as a senior full-stack engineer, ERP architect, and UI/UX designer. Implement a complete, production-quality **Additional Charges** feature in the STES sales/POS checkout workflow.
+
+## 1. First inspect the existing implementation
+
+Before changing anything, inspect the actual repository and understand:
+
+- POS checkout interface and cart state.
+- Existing discount functionality.
+- Backend sales calculation and checkout endpoints.
+- Database models and migration conventions.
+- Receipt generation and printing.
+- User roles and permission enforcement.
+- Existing tests and financial calculation utilities.
+
+Do not assume the architecture or invent new patterns when the project already has established conventions.
+
+Preserve all existing working functionality. Do not redesign unrelated POS sections.
+
+## 2. POS interface changes
+
+In the checkout summary, use these financial rows:
+
+- Subtotal
+- Discount
+- Additional Charges
+- Grand Total
+
+Replace the existing label `Extra` with `Additional Charges`.
+
+Keep the existing `+ Add Charge` action, but improve its appearance and interaction to match the STES design system.
+
+Requirements:
+
+- Hide the Additional Charges row when no charges have been added.
+- Display it automatically when at least one charge is added.
+- Show the combined charge amount.
+- Allow the cashier to open the charge details and edit or remove individual charges.
+- Keep the checkout summary compact and easy to understand.
+- Ensure the grand total is visually prominent.
+- Make the dialog responsive and suitable for touchscreens.
+
+Keep `Add Discount` and `Add Charge` as separate actions.
+
+## 3. Add Charge dialog
+
+When the cashier clicks `+ Add Charge`, display a dialog containing:
+
+**Charge Description**
+- Delivery
+- Transportation
+- Loading and Offloading
+- Packaging
+- Handling
+- Other
+
+Allow the cashier to select a predefined description or enter a custom description.
+
+**Calculation Type**
+- Fixed Amount
+- Percentage
+
+**Amount**
+- For fixed charges, enter a currency amount.
+- For percentage charges, enter a percentage value.
+
+Provide:
+- Add Charge
+- Cancel
+
+Allow multiple additional charges on one sale.
+
+Example:
+
+| Description | Type | Amount |
+|---|---|---:|
+| Delivery | Fixed | ₦2,000 |
+| Loading | Fixed | ₦500 |
+| Handling | Percentage | 2% |
+
+Display each charge in the charge details, including its calculated monetary amount.
+
+Validate all inputs:
+- Description is required.
+- Amount must be greater than zero.
+- Percentage must be within an appropriate valid range.
+- Prevent invalid numeric input.
+- Prevent duplicate or accidental submissions.
+
+## 4. Financial calculation rules
+
+The calculation must be consistent and authoritative.
+
+Use the existing STES financial calculation architecture where possible.
+
+The final calculation should follow this structure:
+
+Merchandise Subtotal  
+− Applicable Discounts  
++ Additional Charges  
++ Applicable Taxes  
+= Grand Total
+
+Important:
+
+- Clearly define the calculation basis for percentage-based charges.
+- Use a consistent rounding policy.
+- Use decimal/fixed-point monetary arithmetic, not binary floating-point arithmetic.
+- Avoid double-counting discounts, charges, or taxes.
+- Do not silently change existing discount behaviour.
+- If the current tax implementation affects charge calculations, inspect it and ensure taxable and non-taxable charges are handled correctly.
+- Do not treat miscellaneous charges as product sales or inventory movements.
+
+The backend must independently recalculate and validate every charge and the final total during checkout. Never trust totals supplied by the frontend.
+
+## 5. Database and transaction records
+
+Design the necessary database changes using the existing SQLAlchemy models and Alembic migration conventions.
+
+Additional charges must be permanently associated with their sales transactions.
+
+Each charge should preserve:
+
+- Charge description.
+- Calculation type.
+- Original fixed amount or percentage.
+- Calculated monetary amount.
+- Calculation basis where applicable.
+- Creation timestamp.
+- Relevant transaction relationship.
+
+Preserve historical transaction values. Changing a charge configuration in the future must never modify completed sales.
+
+Do not delete or modify historical financial records through cascading operations.
+
+## 6. Receipt and invoice integration
+
+Update receipt generation to show additional charges individually.
+
+Example:
+
+Subtotal: ₦275,105.00  
+Discount: ₦0.00
+
+Additional Charges:
+- Delivery: ₦2,000.00
+- Loading: ₦500.00
+
+Grand Total: ₦277,605.00
+
+Requirements:
+
+- Show individual charge descriptions and amounts.
+- Show the combined additional charge amount.
+- Ensure the final receipt total matches the backend transaction total.
+- Maintain the existing receipt formatting conventions where appropriate.
+- Ensure charges are not mistakenly included in product quantities or stock calculations.
+
+## 7. Permissions and auditability
+
+Inspect the existing permission system.
+
+Adding, editing, and removing charges should respect the appropriate sales permissions.
+
+Where supported by the current architecture, record who added or changed a charge and when.
+
+Do not rely on frontend-only permission checks.
+
+## 8. Testing
+
+Add or update automated tests covering:
+
+1. Sale without additional charges.
+2. Sale with one fixed charge.
+3. Sale with multiple fixed charges.
+4. Sale with a percentage-based charge.
+5. Sale with both fixed and percentage charges.
+6. Editing and removing charges before checkout.
+7. Invalid amounts and percentages.
+8. Discount and additional charge interaction.
+9. Tax interaction where supported.
+10. Backend rejection of manipulated frontend totals.
+11. Receipt calculation and display.
+12. Historical transaction integrity.
+
+Verify that stock quantities, product selling prices, inventory valuation, and payment records are not incorrectly affected by miscellaneous charges.
+
+## 9. Implementation quality
+
+- Follow the existing project architecture.
+- Reuse established components and calculation utilities.
+- Keep financial logic in the appropriate backend service layer.
+- Use proper database migrations.
+- Avoid duplicated calculation logic.
+- Avoid placeholder functionality and fabricated data.
+- Do not break existing POS checkout, discounts, receipts, or payment workflows.
+- Do not modify unrelated modules.
+
+## 10. Completion report
+
+After implementation, report:
+
+1. Files created or modified.
+2. Database migrations added.
+3. Frontend functionality implemented.
+4. Backend validation and calculation changes.
+5. Receipt changes.
+6. Tests executed and their actual results.
+7. Any unresolved issues or limitations.
+
+Distinguish clearly between implemented, tested, and verified functionality.
+
+**Important:** Implement this as a complete financial feature, not merely a visual addition to the checkout summary. Do not stop after creating the dialog or button.
