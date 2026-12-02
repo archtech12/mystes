@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Customer Portal — Nurix Solutions</title>
+  <link rel="stylesheet" href="./app.css" />
+  <link rel="stylesheet" href="/static/app.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: Inter, system-ui, -apple-system, sans-serif; }
@@ -12,7 +14,7 @@
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
   <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-20">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-      <a href="/" class="flex items-center gap-2.5">
+      <a href="./index.html" class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black">N</div>
         <div>
           <div class="text-sm font-bold text-white">Nurix Solutions</div>
@@ -20,7 +22,7 @@
         </div>
       </a>
       <div class="flex items-center gap-3">
-        <a href="/" class="text-xs font-semibold text-slate-300 hover:text-white">← Back to Website</a>
+        <a href="./index.html" class="text-xs font-semibold text-slate-300 hover:text-white">← Back to Website</a>
         <button id="logout-btn" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-500/10 border border-rose-500/20">Logout</button>
       </div>
     </div>
@@ -125,13 +127,15 @@
     </div>
   </main>
 
+  <script src="/config.js"></script>
   <script>
+    const API_BASE = window.NURIX_API_BASE || "";
     let token = localStorage.getItem("nurix_customer_token") || "";
 
     async function api(path, opts = {}) {
       const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
       if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(path, { ...opts, headers });
+      const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
       if (res.status === 401 && !path.includes("/auth/")) { logout(); throw new Error("Session expired"); }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);

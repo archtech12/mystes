@@ -40,11 +40,18 @@ DEFAULT_KEY_ID = os.environ.get("NURIX_KEY_ID", "nurix-ed25519-2026-01")
 DEFAULT_PRIV_KEY_PATH = Path(
     os.environ.get("NURIX_PRIV_KEY_PATH", str(DEFAULT_KEY_DIR / f"{DEFAULT_KEY_ID}.priv.pem"))
 )
+PRIV_KEY_PEM_ENV = os.environ.get("NURIX_PRIV_KEY_PEM", "").strip()
 DB_PATH = Path(os.environ.get("NURIX_PORTAL_DB", str(BASE_DIR / "portal.db")))
 ADMIN_PASSWORD = os.environ.get("NURIX_PORTAL_PASSWORD", "nurix-admin-2026")
+OPS_PASSWORD = os.environ.get("NURIX_OPS_PASSWORD", "nurix-ops-2026")
 TOKEN_SECRET = os.environ.get("NURIX_PORTAL_SECRET", "nurix-portal-dev-secret-change-in-prod").encode("utf-8")
 PAYSTACK_SECRET_KEY = os.environ.get("PAYSTACK_SECRET_KEY", "").strip()
 PORTAL_PUBLIC_URL = os.environ.get("NURIX_PORTAL_PUBLIC_URL", "http://localhost:8100").rstrip("/")
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("NURIX_ALLOWED_ORIGINS", "*").split(",")
+    if o.strip()
+]
 
 EDITION_FEATURES: dict[str, list[str]] = {
     "STANDARD": ["POS", "INVENTORY", "CUSTOMERS", "REPORTS"],
@@ -55,7 +62,7 @@ EDITION_FEATURES: dict[str, list[str]] = {
 app = FastAPI(title="Nurix Solutions — Website & STES Licensing Platform", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -66,12 +73,16 @@ def canonical_bytes(payload: dict[str, Any]) -> bytes:
 
 
 def _load_private_key() -> Ed25519PrivateKey:
-    if not DEFAULT_PRIV_KEY_PATH.exists():
-        raise HTTPException(
-            status_code=500,
-            detail=f"Nurix signing private key not found at {DEFAULT_PRIV_KEY_PATH}",
-        )
-    priv = serialization.load_pem_private_key(DEFAULT_PRIV_KEY_PATH.read_bytes(), password=None)
+    if PRIV_KEY_PEM_ENV:
+        pem_bytes = PRIV_KEY_PEM_ENV.replace("\\n", "\n").encode("utf-8")
+        priv = serialization.load_pem_private_key(pem_bytes, password=None)
+    else:
+        if not DEFAULT_PRIV_KEY_PATH.exists():
+            raise HTTPException(
+                status_code=500,
+                detail=f"Nurix signing private key not found at {DEFAULT_PRIV_KEY_PATH}",
+            )
+        priv = serialization.load_pem_private_key(DEFAULT_PRIV_KEY_PATH.read_bytes(), password=None)
     if not isinstance(priv, Ed25519PrivateKey):
         raise HTTPException(status_code=500, detail="Signing key is not an Ed25519 private key")
     return priv
@@ -202,6 +213,54 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'NEW',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS ops_quotations (
+                id TEXT PRIMARY KEY,
+                quote_number TEXT NOT NULL UNIQUE,
+                enquiry_id TEXT REFERENCES enquiries(id) ON DELETE SET NULL,
+                customer_name TEXT NOT NULL,
+                organization TEXT DEFAULT '',
+                items_json TEXT NOT NULL,
+                labour_ngn INTEGER NOT NULL DEFAULT 0,
+                discount_ngn INTEGER NOT NULL DEFAULT 0,
+                total_ngn INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'DRAFT',
+                valid_until TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ops_projects (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                client_name TEXT NOT NULL,
+                assigned_to TEXT DEFAULT '',
+                scope TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'PLANNING',
+                budget_ngn INTEGER NOT NULL DEFAULT 0,
+                deposit_ngn INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ops_procurement (
+                id TEXT PRIMARY KEY,
+                project_id TEXT REFERENCES ops_projects(id) ON DELETE SET NULL,
+                item_name TEXT NOT NULL,
+                supplier TEXT DEFAULT '',
+                quantity INTEGER NOT NULL DEFAULT 1,
+                unit_cost_ngn INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'ORDERED',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS ops_maintenance (
+                id TEXT PRIMARY KEY,
+                client_name TEXT NOT NULL,
+                device_or_system TEXT NOT NULL,
+                issue TEXT NOT NULL,
+                assigned_technician TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'OPEN',
+                created_at TEXT NOT NULL
+            );
             """
         )
         # Seed default STES plans once
@@ -260,6 +319,10 @@ def _verify_admin_token(authorization: str | None = Header(default=None)) -> str
 
 def _verify_customer_token(authorization: str | None = Header(default=None)) -> str:
     return _decode_token(authorization, "CUSTOMER")
+
+
+def _verify_ops_token(authorization: str | None = Header(default=None)) -> str:
+    return _decode_token(authorization, "NURIX_OPS")
 
 
 def sign_entitlement_payload(
@@ -1152,15 +1215,226 @@ def _serve_page(filename: str) -> FileResponse:
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/index.html", response_class=HTMLResponse)
 def serve_website() -> FileResponse:
     return _serve_page("index.html")
 
 
 @app.get("/portal", response_class=HTMLResponse)
+@app.get("/portal.html", response_class=HTMLResponse)
 def serve_customer_portal() -> FileResponse:
     return _serve_page("portal.html")
 
 
 @app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin.html", response_class=HTMLResponse)
 def serve_admin_portal() -> FileResponse:
     return _serve_page("admin.html")
+
+
+@app.get("/config.js")
+def serve_config_js() -> FileResponse:
+    return _serve_page("config.js")
+
+
+@app.get("/ops", response_class=HTMLResponse)
+@app.get("/ops.html", response_class=HTMLResponse)
+def serve_ops_dashboard() -> FileResponse:
+    return _serve_page("ops.html")
+
+
+# ── Private Nurix Operations Dashboard API (/api/ops/*) ──────────────────────
+
+
+class OpsLoginIn(BaseModel):
+    password: str
+    staff_name: str = "Operations Admin"
+
+
+class OpsQuotationCreateIn(BaseModel):
+    enquiry_id: str | None = None
+    customer_name: str = Field(..., min_length=2)
+    organization: str = ""
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    labour_ngn: int = 0
+    discount_ngn: int = 0
+    valid_until: str = ""
+
+
+class OpsProjectCreateIn(BaseModel):
+    title: str = Field(..., min_length=2)
+    client_name: str = Field(..., min_length=2)
+    assigned_to: str = ""
+    scope: str = ""
+    budget_ngn: int = 0
+    deposit_ngn: int = 0
+
+
+class OpsProcurementCreateIn(BaseModel):
+    project_id: str | None = None
+    item_name: str = Field(..., min_length=2)
+    supplier: str = ""
+    quantity: int = Field(default=1, ge=1)
+    unit_cost_ngn: int = 0
+
+
+class OpsMaintenanceCreateIn(BaseModel):
+    client_name: str = Field(..., min_length=2)
+    device_or_system: str = Field(..., min_length=2)
+    issue: str = Field(..., min_length=2)
+    assigned_technician: str = ""
+
+
+@app.post("/api/ops/login")
+def ops_login(body: OpsLoginIn) -> dict[str, str]:
+    if not hmac.compare_digest(body.password, OPS_PASSWORD):
+        raise HTTPException(status_code=401, detail="Invalid operations password")
+    return {"token": _issue_token(body.staff_name.strip() or "ops-admin", "NURIX_OPS"), "role": "NURIX_OPS"}
+
+
+@app.get("/api/ops/overview")
+def ops_overview(_: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    with get_db() as conn:
+        new_enquiries = conn.execute("SELECT COUNT(*) FROM enquiries WHERE status = 'NEW'").fetchone()[0]
+        pending_quotes = conn.execute("SELECT COUNT(*) FROM ops_quotations WHERE status IN ('DRAFT', 'SENT')").fetchone()[0]
+        accepted_quotes = conn.execute("SELECT COUNT(*) FROM ops_quotations WHERE status = 'ACCEPTED'").fetchone()[0]
+        active_projects = conn.execute("SELECT COUNT(*) FROM ops_projects WHERE status IN ('PLANNING', 'IN_PROGRESS')").fetchone()[0]
+        completed_projects = conn.execute("SELECT COUNT(*) FROM ops_projects WHERE status = 'COMPLETED'").fetchone()[0]
+        open_maintenance = conn.execute("SELECT COUNT(*) FROM ops_maintenance WHERE status IN ('OPEN', 'IN_PROGRESS')").fetchone()[0]
+    return {
+        "new_enquiries": new_enquiries,
+        "pending_quotes": pending_quotes,
+        "accepted_quotes": accepted_quotes,
+        "active_projects": active_projects,
+        "completed_projects": completed_projects,
+        "open_maintenance": open_maintenance,
+    }
+
+
+@app.get("/api/ops/enquiries")
+def ops_list_enquiries(_: str = Depends(_verify_ops_token)) -> list[dict[str, Any]]:
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM enquiries ORDER BY created_at DESC").fetchall()]
+
+
+@app.post("/api/ops/enquiries/{enquiry_id}/status")
+def ops_update_enquiry_status(enquiry_id: str, status: str, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM enquiries WHERE id = ?", (enquiry_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Enquiry not found")
+        conn.execute("UPDATE enquiries SET status = ? WHERE id = ?", (status.upper(), enquiry_id))
+        _log_audit(conn, "OPS_ENQUIRY_STATUS", actor, enquiry_id, f"Enquiry set to {status.upper()}")
+        return {"id": enquiry_id, "status": status.upper()}
+
+
+@app.get("/api/ops/quotations")
+def ops_list_quotations(_: str = Depends(_verify_ops_token)) -> list[dict[str, Any]]:
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM ops_quotations ORDER BY created_at DESC").fetchall()]
+
+
+@app.post("/api/ops/quotations")
+def ops_create_quotation(body: OpsQuotationCreateIn, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    qid = f"qt_{uuid.uuid4().hex[:12]}"
+    qnum = f"NRX-QT-{uuid.uuid4().hex[:6].upper()}"
+    items_total = sum(int(i.get("qty", 1)) * int(i.get("unit_price", 0)) for i in body.items)
+    total = max(0, items_total + body.labour_ngn - body.discount_ngn)
+    now = datetime.now(UTC).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO ops_quotations (id, quote_number, enquiry_id, customer_name, organization, items_json, labour_ngn, discount_ngn, total_ngn, status, valid_until, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?)
+            """,
+            (qid, qnum, body.enquiry_id, body.customer_name.strip(), body.organization.strip(), json.dumps(body.items), body.labour_ngn, body.discount_ngn, total, body.valid_until, now),
+        )
+        if body.enquiry_id:
+            conn.execute("UPDATE enquiries SET status = 'QUOTED' WHERE id = ?", (body.enquiry_id,))
+        _log_audit(conn, "OPS_QUOTATION_CREATED", actor, qid, f"Created {qnum} (NGN {total:,})")
+        return dict(conn.execute("SELECT * FROM ops_quotations WHERE id = ?", (qid,)).fetchone())
+
+
+@app.post("/api/ops/quotations/{quote_id}/status")
+def ops_update_quotation_status(quote_id: str, status: str, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM ops_quotations WHERE id = ?", (quote_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Quotation not found")
+        conn.execute("UPDATE ops_quotations SET status = ? WHERE id = ?", (status.upper(), quote_id))
+        _log_audit(conn, "OPS_QUOTATION_STATUS", actor, quote_id, f"Quotation set to {status.upper()}")
+        return {"id": quote_id, "status": status.upper()}
+
+
+@app.get("/api/ops/projects")
+def ops_list_projects(_: str = Depends(_verify_ops_token)) -> list[dict[str, Any]]:
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM ops_projects ORDER BY created_at DESC").fetchall()]
+
+
+@app.post("/api/ops/projects")
+def ops_create_project(body: OpsProjectCreateIn, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    pid = f"prj_{uuid.uuid4().hex[:12]}"
+    now = datetime.now(UTC).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO ops_projects (id, title, client_name, assigned_to, scope, status, budget_ngn, deposit_ngn, created_at)
+            VALUES (?, ?, ?, ?, ?, 'PLANNING', ?, ?, ?)
+            """,
+            (pid, body.title.strip(), body.client_name.strip(), body.assigned_to.strip(), body.scope.strip(), body.budget_ngn, body.deposit_ngn, now),
+        )
+        _log_audit(conn, "OPS_PROJECT_CREATED", actor, pid, f"Created project {body.title}")
+        return dict(conn.execute("SELECT * FROM ops_projects WHERE id = ?", (pid,)).fetchone())
+
+
+@app.post("/api/ops/projects/{project_id}/status")
+def ops_update_project_status(project_id: str, status: str, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM ops_projects WHERE id = ?", (project_id,)).fetchone():
+            raise HTTPException(status_code=404, detail="Project not found")
+        conn.execute("UPDATE ops_projects SET status = ? WHERE id = ?", (status.upper(), project_id))
+        _log_audit(conn, "OPS_PROJECT_STATUS", actor, project_id, f"Project set to {status.upper()}")
+        return {"id": project_id, "status": status.upper()}
+
+
+@app.get("/api/ops/procurement")
+def ops_list_procurement(_: str = Depends(_verify_ops_token)) -> list[dict[str, Any]]:
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM ops_procurement ORDER BY created_at DESC").fetchall()]
+
+
+@app.post("/api/ops/procurement")
+def ops_create_procurement(body: OpsProcurementCreateIn, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    prid = f"po_{uuid.uuid4().hex[:12]}"
+    now = datetime.now(UTC).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO ops_procurement (id, project_id, item_name, supplier, quantity, unit_cost_ngn, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'ORDERED', ?)
+            """,
+            (prid, body.project_id, body.item_name.strip(), body.supplier.strip(), body.quantity, body.unit_cost_ngn, now),
+        )
+        _log_audit(conn, "OPS_PROCUREMENT_CREATED", actor, prid, f"PO {body.quantity}x {body.item_name}")
+        return dict(conn.execute("SELECT * FROM ops_procurement WHERE id = ?", (prid,)).fetchone())
+
+
+@app.get("/api/ops/maintenance")
+def ops_list_maintenance(_: str = Depends(_verify_ops_token)) -> list[dict[str, Any]]:
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM ops_maintenance ORDER BY created_at DESC").fetchall()]
+
+
+@app.post("/api/ops/maintenance")
+def ops_create_maintenance(body: OpsMaintenanceCreateIn, actor: str = Depends(_verify_ops_token)) -> dict[str, Any]:
+    mid = f"mnt_{uuid.uuid4().hex[:12]}"
+    now = datetime.now(UTC).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO ops_maintenance (id, client_name, device_or_system, issue, assigned_technician, status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'OPEN', ?)
+            """,
+            (mid, body.client_name.strip(), body.device_or_system.strip(), body.issue.strip(), body.assigned_technician.strip(), now),
+        )
+        _log_audit(conn, "OPS_MAINTENANCE_CREATED", actor, mid, f"Ticket for {body.client_name}: {body.device_or_system}")
+        return dict(conn.execute("SELECT * FROM ops_maintenance WHERE id = ?", (mid,)).fetchone())

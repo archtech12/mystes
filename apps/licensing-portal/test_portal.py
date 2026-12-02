@@ -210,3 +210,35 @@ def test_public_enquiry_submission_and_admin_listing(client: TestClient):
     assert enqs.status_code == 200
     assert len(enqs.json()) == 1
     assert enqs.json()[0]["organization"] == "Kano Royal Academy"
+
+
+def test_ops_dashboard_quotations_projects_and_role_separation(client: TestClient):
+    assert client.get("/ops").status_code == 200
+
+    # Admin token must not access /api/ops/*
+    admin_login = client.post("/api/admin/login", json={"password": os.environ.get("NURIX_PORTAL_PASSWORD", "nurix-admin-2026")})
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['token']}"}
+    assert client.get("/api/ops/overview", headers=admin_headers).status_code == 401
+
+    # Ops login
+    ops_login = client.post("/api/ops/login", json={"password": os.environ.get("NURIX_OPS_PASSWORD", "nurix-ops-2026")})
+    assert ops_login.status_code == 200
+    ops_headers = {"Authorization": f"Bearer {ops_login.json()['token']}"}
+
+    qt = client.post(
+        "/api/ops/quotations",
+        headers=ops_headers,
+        json={"customer_name": "Bala Stores", "items": [{"name": "STES Pro", "qty": 1, "unit_price": 150000}], "labour_ngn": 25000},
+    )
+    assert qt.status_code == 200
+    assert qt.json()["total_ngn"] == 175000
+
+    prj = client.post(
+        "/api/ops/projects",
+        headers=ops_headers,
+        json={"title": "Kano POS Rollout", "client_name": "Bala Stores", "budget_ngn": 175000},
+    )
+    assert prj.status_code == 200
+    ov = client.get("/api/ops/overview", headers=ops_headers).json()
+    assert ov["pending_quotes"] == 1
+    assert ov["active_projects"] == 1

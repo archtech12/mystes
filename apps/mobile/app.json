@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "STES Mobile",
+    "slug": "stes-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.nurix.stesmobile",
+      "permissions": ["android.permission.CAMERA"]
+    },
+    "ios": {
+      "bundleIdentifier": "com.nurix.stesmobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Allow STES Mobile to scan product barcodes."
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow STES Mobile to scan product barcodes."
+        }
+      ]
+    ]
+  }
+}

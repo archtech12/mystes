@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nurix Admin — STES 2.0 Licensing Portal</title>
+  <link rel="stylesheet" href="./app.css" />
+  <link rel="stylesheet" href="/static/app.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: Inter, system-ui, -apple-system, sans-serif; }
@@ -51,6 +53,7 @@
           <button data-tab="sign" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Sign .stes-req</button>
           <button data-tab="licences" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Customers &amp; Licences</button>
           <button data-tab="payments" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Payments</button>
+          <button data-tab="enquiries" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Enquiries</button>
           <button data-tab="devices" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800">Devices</button>
           <button id="logout-btn" class="ml-3 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-500/10 border border-rose-500/20">Logout</button>
         </nav>
@@ -183,6 +186,17 @@
         </table>
       </section>
 
+      <!-- Enquiries Tab -->
+      <section id="tab-enquiries" class="tab-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
+        <h3 class="text-sm font-bold text-white mb-4">Website Quote &amp; Service Enquiries</h3>
+        <table class="w-full text-xs text-left">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr><th class="py-2 pr-4">Date</th><th class="py-2 pr-4">Division</th><th class="py-2 pr-4">Name / Org</th><th class="py-2 pr-4">Phone / Email</th><th class="py-2 pr-4">Location</th><th class="py-2">Details</th></tr>
+          </thead>
+          <tbody id="enquiries-table" class="divide-y divide-slate-800/60"></tbody>
+        </table>
+      </section>
+
       <!-- Devices Tab -->
       <section id="tab-devices" class="tab-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 overflow-x-auto">
         <h3 class="text-sm font-bold text-white mb-4">Registered Devices</h3>
@@ -196,14 +210,16 @@
     </main>
   </div>
 
+  <script src="/config.js"></script>
   <script>
+    const API_BASE = window.NURIX_API_BASE || "";
     let token = localStorage.getItem("nurix_portal_token") || "";
     let lastSignedData = null;
 
     async function api(path, opts = {}) {
       const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
       if (token) headers["Authorization"] = `Bearer ${token}`;
-      const res = await fetch(path, { ...opts, headers });
+      const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
       if (res.status === 401 && path !== "/api/admin/login") { logout(); throw new Error("Session expired"); }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
@@ -246,12 +262,13 @@
     });
 
     async function refreshAll() {
-      const [overview, customers, licences, devices, payments] = await Promise.all([
+      const [overview, customers, licences, devices, payments, enquiries] = await Promise.all([
         api("/api/admin/overview"),
         api("/api/admin/customers"),
         api("/api/admin/licences"),
         api("/api/admin/devices"),
         api("/api/admin/payments"),
+        api("/api/admin/enquiries"),
       ]);
 
       document.getElementById("hdr-key-id").textContent = overview.key_id;
@@ -306,6 +323,21 @@
           <td class="py-2.5">${d.status === "ACTIVE" ? `<button onclick="deactDevice('${d.id}')" class="text-rose-400 hover:underline">Deactivate</button>` : "-"}</td>
         </tr>
       `).join("") || `<tr><td colspan="7" class="py-4 text-slate-500">No devices yet.</td></tr>`;
+
+      document.getElementById("enquiries-table").innerHTML = enquiries.map((eq) => {
+        let notes = eq.details_json;
+        try { notes = JSON.parse(eq.details_json).notes || eq.details_json; } catch {}
+        return `
+          <tr>
+            <td class="py-2.5 pr-4 font-mono text-slate-400">${eq.created_at.slice(0, 10)}</td>
+            <td class="py-2.5 pr-4 font-semibold text-emerald-400">${eq.service_division}</td>
+            <td class="py-2.5 pr-4">${eq.full_name}${eq.organization ? ` (${eq.organization})` : ""}</td>
+            <td class="py-2.5 pr-4">${eq.phone}${eq.email ? ` · ${eq.email}` : ""}</td>
+            <td class="py-2.5 pr-4">${eq.location || "-"}</td>
+            <td class="py-2.5 text-slate-300">${notes}</td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="6" class="py-4 text-slate-500">No enquiries yet.</td></tr>`;
     }
 
     window.setLicStatus = async (id, status) => { await api(`/api/admin/licences/${id}/status?status=${status}`, { method: "POST" }); refreshAll(); };

@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NURIX SOLUTIONS — Technology, Software &amp; ICT Infrastructure (Kano, Nigeria)</title>
+  <link rel="stylesheet" href="./app.css" />
+  <link rel="stylesheet" href="/static/app.css" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: Inter, system-ui, -apple-system, sans-serif; }
@@ -32,7 +34,7 @@
         <a href="#quote" class="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white border border-slate-700 transition">
           Request Quote
         </a>
-        <a href="/portal" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-900/30 transition">
+        <a href="./portal.html" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-900/30 transition">
           Customer Portal
         </a>
       </div>
@@ -61,7 +63,7 @@
           <a href="#quote" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-bold text-white border border-slate-700 transition">
             Request a Demo or Quote
           </a>
-          <a href="/portal" class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-sm font-bold text-emerald-400 border border-emerald-500/30 transition">
+          <a href="./portal.html" class="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-sm font-bold text-emerald-400 border border-emerald-500/30 transition">
             STES Customer Portal
           </a>
         </div>
@@ -210,7 +212,7 @@
           <h2 class="text-2xl font-extrabold text-white mt-1">STES 2.0 Editions &amp; SmartSchool Manager</h2>
           <p class="text-sm text-slate-400 mt-1">Start STES 2.0 with a 30-day free trial, then subscribe and manage device licences in the Customer Portal.</p>
         </div>
-        <a href="/portal" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">
+        <a href="./portal.html" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">
           Open Customer Portal →
         </a>
       </div>
@@ -283,21 +285,23 @@
         <p class="text-xs text-slate-300">Support &amp; Licensing: support@nurixsolutions.com</p>
       </div>
       <div class="flex items-center gap-3">
-        <a href="/portal" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">Customer Portal</a>
+        <a href="./portal.html" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">Customer Portal</a>
       </div>
     </div>
   </section>
 
   <footer class="border-t border-slate-900 py-6 text-center text-xs text-slate-500">
-    © 2026 NURIX SOLUTIONS. All rights reserved. · <a href="/portal" class="hover:text-slate-300">Customer Portal</a>
+    © 2026 NURIX SOLUTIONS. All rights reserved. · <a href="./portal.html" class="hover:text-slate-300">Customer Portal</a>
   </footer>
 
+  <script src="/config.js"></script>
   <script>
+    const API_BASE = window.NURIX_API_BASE || "";
     function selectDivision(name) {
       document.getElementById("enq-division").value = name;
     }
 
-    fetch("/api/public/plans")
+    fetch(`${API_BASE}/api/public/plans`)
       .then((r) => r.json())
       .then((plans) => {
         document.getElementById("plans-grid").innerHTML = plans.map((p) => `
@@ -308,7 +312,7 @@
               <div class="text-3xl font-black text-white mt-3">₦${Number(p.price_ngn).toLocaleString()}<span class="text-xs font-normal text-slate-400"> / year</span></div>
               <p class="text-xs text-slate-400 mt-2">Up to ${p.max_seats} activated PC/terminal seat(s) · ${p.duration_days} days validity</p>
             </div>
-            <a href="/portal" class="block text-center py-2.5 rounded-xl bg-slate-800 hover:bg-emerald-600 text-xs font-bold text-white transition">
+            <a href="./portal.html" class="block text-center py-2.5 rounded-xl bg-slate-800 hover:bg-emerald-600 text-xs font-bold text-white transition">
               Subscribe in Portal
             </a>
           </div>
@@ -321,7 +325,7 @@
       const box = document.getElementById("enq-msg");
       box.classList.add("hidden");
       try {
-        const res = await fetch("/api/public/enquiries", {
+        const res = await fetch(`${API_BASE}/api/public/enquiries`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
