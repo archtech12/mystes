@@ -1,13 +1,16 @@
 {
   "expo": {
     "name": "STES Mobile",
-    "slug": "stes-mobile",
+    "slug": "smartnu",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.nurix.stesmobile",
-      "permissions": ["android.permission.CAMERA"]
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "ios": {
       "bundleIdentifier": "com.nurix.stesmobile",
@@ -22,6 +25,12 @@
           "cameraPermission": "Allow STES Mobile to scan product barcodes."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "7698589a-3b71-4d74-91b0-199244a70ebb"
+      }
+    },
+    "owner": "nurixsolutionss-team"
   }
 }
