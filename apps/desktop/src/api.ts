@@ -302,6 +302,34 @@ export const saveBusinessProfile = (payload: BusinessProfileDto) =>
 export const getServerAddresses = () => request<string[]>("/deployment/server-addresses");
 export const getProducts = (search?: string) =>
   businessRequest<Product[]>(`/inventory/products${search ? `?search=${encodeURIComponent(search)}` : ""}`);
+export const exportCatalogJson = () =>
+  businessRequest<{ version: string; exported_at: string; products: Record<string, unknown>[] }>(
+    "/inventory/catalog/export?format=json",
+  );
+export const exportCatalogCsv = async (): Promise<string> => {
+  const headers = new Headers();
+  const terminalToken = typeof localStorage !== "undefined" ? localStorage.getItem(clientTerminalStorageKey) : null;
+  if (terminalToken) headers.set("X-STES-Terminal", terminalToken);
+  const userToken = typeof localStorage !== "undefined" ? localStorage.getItem(userTokenStorageKey) : null;
+  if (userToken) headers.set("X-STES-User-Token", userToken);
+  const res = await fetch(`${businessApiBaseUrl()}/inventory/catalog/export?format=csv`, { headers });
+  if (!res.ok) throw new Error("Failed to export CSV catalog.");
+  return res.text();
+};
+export const importCatalog = (payload: {
+  products?: Record<string, unknown>[];
+  csv_text?: string;
+  on_duplicate: "skip" | "update_prices";
+  price_adjustment_percent: number;
+}) =>
+  businessRequest<{ created: number; updated: number; skipped: number; errors: string[] }>(
+    "/inventory/catalog/import",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
 export const createProduct = (payload: ProductCreate) =>
   businessRequest<Product>("/inventory/products", {
     method: "POST",

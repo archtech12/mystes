@@ -1,7 +1,10 @@
+import csv
+import io
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -874,3 +877,290 @@ def list_movements(
     if product_id:
         stmt = stmt.where(StockMovement.product_id == product_id)
     return list(db.scalars(stmt).all())
+
+
+# ── Reusable Product Catalog Export & Import (JSON + CSV, zero-stock clean start) ──
+
+
+class CatalogImportRequest(BaseModel):
+    products: list[dict[str, Any]] | None = None
+    csv_text: str | None = None
+    on_duplicate: str = "skip"  # "skip" | "update_prices"
+    price_adjustment_percent: float = 0.0
+
+
+class CatalogImportResult(BaseModel):
+    created: int
+    updated: int
+    skipped: int
+    errors: list[str]
+
+
+@router.get("/catalog/export")
+def export_catalog(
+    format: Annotated[str, Query(pattern="^(json|csv)$")] = "json",
+    db: Session = Depends(get_db),
+    _auth: str = Depends(require_terminal_auth),
+):
+    """Export product catalog definitions (with UOM packaging) without sales, debts, or stock counts."""
+    categories_by_id = {c.id: c.name for c in db.scalars(select(Category)).all()}
+    units_by_id = {u.id: u for u in db.scalars(select(Unit)).all()}
+    products = list(
+        db.scalars(
+            select(Product).options(joinedload(Product.product_units)).order_by(Product.name.asc())
+        ).unique().all()
+    )
+
+    if format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            [
+                "sku",
+                "barcode",
+                "name",
+                "category",
+                "unit_of_measure",
+                "cost_price",
+                "selling_price",
+                "wholesale_price",
+                "reorder_level",
+                "description",
+            ]
+        )
+        for p in products:
+            base_pu = next((pu for pu in p.product_units if Decimal(pu.base_quantity_per_unit) == 1), None)
+            writer.writerow(
+                [
+                    p.sku,
+                    p.barcode or "",
+                    p.name,
+                    categories_by_id.get(p.category_id, "") if p.category_id else "",
+                    p.unit_of_measure,
+                    str(p.cost_price),
+                    str(p.selling_price),
+                    str(base_pu.wholesale_price) if (base_pu and base_pu.wholesale_price is not None) else "",
+                    str(p.reorder_level),
+                    p.description or "",
+                ]
+            )
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="stes-catalog.csv"'},
+        )
+
+    exported_products = []
+    for p in products:
+        packaging = []
+        for pu in p.product_units:
+            u = units_by_id.get(pu.unit_id)
+            packaging.append(
+                {
+                    "unit_code": u.code if u else p.unit_of_measure,
+                    "unit_name": u.name if u else p.unit_of_measure,
+                    "dimension": u.dimension if u else "COUNT",
+                    "allows_fractional": bool(u.allows_fractional) if u else False,
+                    "base_quantity_per_unit": float(pu.base_quantity_per_unit),
+                    "selling_price": float(pu.selling_price) if pu.selling_price is not None else None,
+                    "wholesale_price": float(pu.wholesale_price) if pu.wholesale_price is not None else None,
+                    "purchase_price": float(pu.purchase_price) if pu.purchase_price is not None else None,
+                    "barcode": pu.barcode,
+                    "is_purchase_unit": pu.is_purchase_unit,
+                    "is_sales_unit": pu.is_sales_unit,
+                    "is_default_purchase": pu.is_default_purchase,
+                    "is_default_sale": pu.is_default_sale,
+                }
+            )
+        exported_products.append(
+            {
+                "sku": p.sku,
+                "barcode": p.barcode,
+                "name": p.name,
+                "description": p.description,
+                "category_name": categories_by_id.get(p.category_id) if p.category_id else None,
+                "unit_of_measure": p.unit_of_measure,
+                "cost_price": float(p.cost_price),
+                "selling_price": float(p.selling_price),
+                "reorder_level": float(p.reorder_level),
+                "packaging": packaging,
+            }
+        )
+
+    return {
+        "version": "2.0",
+        "exported_at": datetime.now(UTC).isoformat(),
+        "products": exported_products,
+    }
+
+
+@router.post("/catalog/import", response_model=CatalogImportResult)
+def import_catalog(
+    payload: CatalogImportRequest,
+    db: Session = Depends(get_db),
+    _auth: str = Depends(require_terminal_auth),
+    _user: User = Depends(require_role(UserRole.OWNER, UserRole.MANAGER, UserRole.STOREKEEPER)),
+    _licence: LicenceStatus = Depends(require_active_licence),
+) -> CatalogImportResult:
+    """Import reusable product catalog (JSON or CSV) into this shop with zero opening stock."""
+    rows: list[dict[str, Any]] = []
+    if payload.products is not None:
+        rows = payload.products
+    elif payload.csv_text:
+        reader = csv.DictReader(io.StringIO(payload.csv_text.strip()))
+        for r in reader:
+            rows.append(
+                {
+                    "sku": (r.get("sku") or "").strip(),
+                    "barcode": (r.get("barcode") or "").strip() or None,
+                    "name": (r.get("name") or "").strip(),
+                    "category_name": (r.get("category") or r.get("category_name") or "").strip() or None,
+                    "unit_of_measure": (r.get("unit_of_measure") or "PCS").strip() or "PCS",
+                    "cost_price": float(r.get("cost_price") or 0),
+                    "selling_price": float(r.get("selling_price") or 0),
+                    "wholesale_price": float(r["wholesale_price"]) if (r.get("wholesale_price") or "").strip() else None,
+                    "reorder_level": float(r.get("reorder_level") or 5),
+                    "description": (r.get("description") or "").strip() or None,
+                }
+            )
+    else:
+        raise HTTPException(status_code=400, detail="Provide either 'products' JSON or 'csv_text'.")
+
+    multiplier = Decimal(str(1 + (payload.price_adjustment_percent / 100.0)))
+    if multiplier <= 0:
+        raise HTTPException(status_code=400, detail="Price adjustment multiplier must remain positive.")
+
+    engine = StockEngine(db)
+    wh_id = engine.get_or_create_default_warehouse().id
+
+    cat_cache = {c.name.lower(): c for c in db.scalars(select(Category)).all()}
+    unit_cache = {u.code.upper(): u for u in db.scalars(select(Unit)).all()}
+
+    def get_or_create_category(name: str | None) -> int | None:
+        if not name or not name.strip():
+            return None
+        key = name.strip().lower()
+        if key in cat_cache:
+            return cat_cache[key].id
+        cat = Category(name=name.strip())
+        db.add(cat)
+        db.flush()
+        cat_cache[key] = cat
+        return cat.id
+
+    def get_or_create_unit(code: str, name: str | None = None, dimension: str = "COUNT", allows_fractional: bool = False) -> Unit:
+        norm = code.strip().upper() or "PCS"
+        if norm in unit_cache:
+            return unit_cache[norm]
+        u = Unit(code=norm, name=(name or norm).strip(), dimension=dimension, allows_fractional=allows_fractional, is_active=True)
+        db.add(u)
+        db.flush()
+        unit_cache[norm] = u
+        return u
+
+    created = 0
+    updated = 0
+    skipped = 0
+    errors: list[str] = []
+
+    for idx, row in enumerate(rows, start=1):
+        sku = str(row.get("sku") or "").strip()
+        name = str(row.get("name") or "").strip()
+        if not sku or not name:
+            errors.append(f"Row {idx}: missing sku or name")
+            continue
+
+        cost = (Decimal(str(row.get("cost_price") or 0)) * multiplier).quantize(Decimal("0.01"))
+        sell = (Decimal(str(row.get("selling_price") or 0)) * multiplier).quantize(Decimal("0.01"))
+
+        existing = db.scalar(select(Product).where(Product.sku == sku))
+        if existing:
+            if payload.on_duplicate == "update_prices":
+                existing.cost_price = cost
+                existing.selling_price = sell
+                updated += 1
+            else:
+                skipped += 1
+            continue
+
+        uom_code = str(row.get("unit_of_measure") or "PCS").strip().upper() or "PCS"
+        base_unit = get_or_create_unit(uom_code)
+        cat_id = get_or_create_category(row.get("category_name"))
+
+        barcode = row.get("barcode")
+        if barcode and db.scalar(select(Product.id).where(Product.barcode == barcode)):
+            barcode = None
+
+        prod = Product(
+            sku=sku,
+            barcode=barcode,
+            name=name,
+            description=row.get("description"),
+            category_id=cat_id,
+            unit_of_measure=base_unit.code,
+            base_unit_id=base_unit.id,
+            cost_price=cost,
+            selling_price=sell,
+            reorder_level=Decimal(str(row.get("reorder_level") or 5)),
+            is_active=True,
+        )
+        db.add(prod)
+        db.flush()
+        db.add(StockLevel(product_id=prod.id, warehouse_id=wh_id, quantity_on_hand=Decimal("0")))
+
+        packaging = row.get("packaging") or []
+        if packaging:
+            for pkg in packaging:
+                u = get_or_create_unit(
+                    str(pkg.get("unit_code") or base_unit.code),
+                    pkg.get("unit_name"),
+                    str(pkg.get("dimension") or "COUNT"),
+                    bool(pkg.get("allows_fractional", False)),
+                )
+                pkg_sell = (Decimal(str(pkg["selling_price"])) * multiplier).quantize(Decimal("0.01")) if pkg.get("selling_price") is not None else None
+                pkg_whole = (Decimal(str(pkg["wholesale_price"])) * multiplier).quantize(Decimal("0.01")) if pkg.get("wholesale_price") is not None else None
+                pkg_purch = (Decimal(str(pkg["purchase_price"])) * multiplier).quantize(Decimal("0.01")) if pkg.get("purchase_price") is not None else None
+                pu = ProductUnit(
+                    product_id=prod.id,
+                    unit_id=u.id,
+                    base_quantity_per_unit=Decimal(str(pkg.get("base_quantity_per_unit") or 1)),
+                    selling_price=pkg_sell,
+                    wholesale_price=pkg_whole,
+                    purchase_price=pkg_purch,
+                    barcode=pkg.get("barcode"),
+                    is_purchase_unit=bool(pkg.get("is_purchase_unit", True)),
+                    is_sales_unit=bool(pkg.get("is_sales_unit", True)),
+                    is_default_purchase=bool(pkg.get("is_default_purchase", False)),
+                    is_default_sale=bool(pkg.get("is_default_sale", False)),
+                    is_active=True,
+                )
+                db.add(pu)
+                db.flush()
+                if pu.is_default_sale:
+                    prod.default_sale_unit_id = pu.id
+                if pu.is_default_purchase:
+                    prod.default_purchase_unit_id = pu.id
+        else:
+            whole = (Decimal(str(row["wholesale_price"])) * multiplier).quantize(Decimal("0.01")) if row.get("wholesale_price") is not None else None
+            pu = ProductUnit(
+                product_id=prod.id,
+                unit_id=base_unit.id,
+                base_quantity_per_unit=Decimal("1"),
+                selling_price=sell,
+                wholesale_price=whole,
+                purchase_price=cost,
+                is_purchase_unit=True,
+                is_sales_unit=True,
+                is_default_purchase=True,
+                is_default_sale=True,
+                is_active=True,
+            )
+            db.add(pu)
+            db.flush()
+            prod.default_sale_unit_id = pu.id
+            prod.default_purchase_unit_id = pu.id
+
+        created += 1
+
+    db.commit()
+    return CatalogImportResult(created=created, updated=updated, skipped=skipped, errors=errors)

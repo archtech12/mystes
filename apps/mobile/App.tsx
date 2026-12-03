@@ -51,6 +51,7 @@ export default function App() {
   const [unitsMap, setUnitsMap] = useState<Record<number, MobileProductUnit[]>>({});
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "TRANSFER" | "POS">("CASH");
   const [busy, setBusy] = useState(false);
 
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -176,7 +177,7 @@ export default function App() {
     try {
       const receipt = await checkoutSale(
         cart.map((i) => ({ product_id: i.product.id, quantity: i.qty, product_unit_id: i.unitId })),
-        "CASH",
+        paymentMethod,
         cartTotal,
       );
       setCart([]);
@@ -371,6 +372,22 @@ export default function App() {
                   </View>
                 );
               })}
+
+              <View style={{ flexDirection: "row", gap: 6, marginTop: 8 }}>
+                {(["CASH", "TRANSFER", "POS"] as const).map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    onPress={() => setPaymentMethod(m)}
+                    style={[
+                      styles.tabBtn,
+                      { paddingVertical: 6 },
+                      paymentMethod === m && styles.tabActive,
+                    ]}
+                  >
+                    <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{m}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
               <TouchableOpacity style={styles.btn} onPress={handleCheckout} disabled={busy}>
                 <Text style={styles.btnText}>

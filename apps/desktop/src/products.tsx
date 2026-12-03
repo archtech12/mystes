@@ -3,6 +3,7 @@ import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Edit3,
   History,
   Layers,
@@ -13,14 +14,18 @@ import {
   Search,
   SlidersHorizontal,
   Tags,
+  Upload,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Category,
+  exportCatalogCsv,
+  exportCatalogJson,
   getCategories,
   getProducts,
   getStockMovements,
   getUnits,
+  importCatalog,
   Product,
   StockMovement,
   Unit,
@@ -57,6 +62,11 @@ export function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [unitModalOpen, setUnitModalOpen] = useState(false);
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [importDuplicateMode, setImportDuplicateMode] = useState<"skip" | "update_prices">("skip");
+  const [importPriceAdj, setImportPriceAdj] = useState<string>("0");
+  const [importingCatalog, setImportingCatalog] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [adjustingProduct, setAdjustingProduct] = useState<Product | null>(null);
   const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
   const [movements, setMovements] = useState<StockMovement[] | null>(null);
@@ -168,6 +178,17 @@ export function ProductsPage() {
           </Button>
           <Button variant="outline" size="md" onClick={() => setUnitModalOpen(true)} leftIcon={<Layers size={15} />}>
             Units ({units.length})
+          </Button>
+          <Button
+            variant="outline"
+            size="md"
+            onClick={() => {
+              setCatalogError(null);
+              setCatalogModalOpen(true);
+            }}
+            leftIcon={<Download size={15} />}
+          >
+            Export / Import
           </Button>
           <Button
             variant="primary"
@@ -557,6 +578,156 @@ export function ProductsPage() {
             setMovements(null);
           }}
         />
+      )}
+
+      {/* ── Reusable Catalog Export / Import Modal ── */}
+      {catalogModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 m-0">
+                Product Catalog Export &amp; Import
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCatalogModalOpen(false)}
+                className="text-xs font-semibold text-slate-400 hover:text-slate-600"
+              >
+                Close
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
+              Export only products, categories, prices, and UOM packaging (no sales, customers, or stock counts) to reuse in another shop. Imported products start with <strong>0 stock</strong>.
+            </p>
+
+            {catalogError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-600 dark:text-rose-400">
+                {catalogError}
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-200">1. Export Current Catalog</div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  leftIcon={<Download size={14} />}
+                  onClick={async () => {
+                    try {
+                      const data = await exportCatalogJson();
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = "stes-catalog.json";
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setNotice(`Exported ${data.products.length} products (JSON with UOMs).`);
+                    } catch (err) {
+                      setCatalogError((err as Error).message);
+                    }
+                  }}
+                >
+                  Download JSON (Full UOMs)
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Download size={14} />}
+                  onClick={async () => {
+                    try {
+                      const csvText = await exportCatalogCsv();
+                      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = "stes-catalog.csv";
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setNotice("Exported CSV catalog for Excel.");
+                    } catch (err) {
+                      setCatalogError((err as Error).message);
+                    }
+                  }}
+                >
+                  Download CSV (Excel)
+                </Button>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-200">2. Import Into This Shop</div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">If SKU Exists</label>
+                  <select
+                    value={importDuplicateMode}
+                    onChange={(e) => setImportDuplicateMode(e.target.value as "skip" | "update_prices")}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="skip">Skip Existing</option>
+                    <option value="update_prices">Update Prices</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">Price Adjustment (%)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={importPriceAdj}
+                    onChange={(e) => setImportPriceAdj(e.target.value)}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                    placeholder="0 (or e.g. 10)"
+                  />
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold cursor-pointer">
+                <Upload size={14} />
+                <span>{importingCatalog ? "Importing..." : "Select .json or .csv File to Import"}</span>
+                <input
+                  type="file"
+                  accept=".json,.csv"
+                  className="hidden"
+                  disabled={importingCatalog}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setImportingCatalog(true);
+                    setCatalogError(null);
+                    try {
+                      const text = await file.text();
+                      const adj = Number(importPriceAdj) || 0;
+                      const res = file.name.toLowerCase().endsWith(".csv")
+                        ? await importCatalog({
+                            csv_text: text,
+                            on_duplicate: importDuplicateMode,
+                            price_adjustment_percent: adj,
+                          })
+                        : await importCatalog({
+                            products: (JSON.parse(text) as { products: Record<string, unknown>[] }).products,
+                            on_duplicate: importDuplicateMode,
+                            price_adjustment_percent: adj,
+                          });
+                      setNotice(
+                        `Catalog imported: ${res.created} added, ${res.updated} updated, ${res.skipped} skipped.`,
+                      );
+                      setCatalogModalOpen(false);
+                      loadData();
+                    } catch (err) {
+                      setCatalogError((err as Error).message);
+                    } finally {
+                      setImportingCatalog(false);
+                      e.target.value = "";
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        </div>
       )}
 
       {notice && <Toast message={notice} dismiss={() => setNotice(null)} />}
