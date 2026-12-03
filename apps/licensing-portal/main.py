@@ -483,7 +483,7 @@ def health() -> dict[str, Any]:
         "status": "ok",
         "service": "Nurix Solutions Platform",
         "key_id": DEFAULT_KEY_ID,
-        "key_loaded": DEFAULT_PRIV_KEY_PATH.exists(),
+        "key_loaded": bool(PRIV_KEY_PEM_ENV) or DEFAULT_PRIV_KEY_PATH.exists(),
     }
 
 
@@ -872,7 +872,7 @@ def admin_overview(_: str = Depends(_verify_admin_token)) -> dict[str, Any]:
         "devices_active": devices_active,
         "pending_payments": pending_payments,
         "key_id": DEFAULT_KEY_ID,
-        "key_ready": DEFAULT_PRIV_KEY_PATH.exists(),
+        "key_ready": bool(PRIV_KEY_PEM_ENV) or DEFAULT_PRIV_KEY_PATH.exists(),
         "recent_logs": recent_logs,
     }
 
