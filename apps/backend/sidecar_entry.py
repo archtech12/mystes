@@ -12,9 +12,9 @@ def _ensure_stdio() -> None:
         try:
             log_dir.mkdir(parents=True, exist_ok=True)
             log_path = log_dir / "sidecar.log"
-            stream = open(log_path, "a", encoding="utf-8", buffering=1)
+            stream = open(log_path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         except OSError:
-            stream = open(os.devnull, "w", encoding="utf-8")
+            stream = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
         if sys.stdout is None:
             sys.stdout = stream
         if sys.stderr is None:
@@ -23,16 +23,16 @@ def _ensure_stdio() -> None:
 
 _ensure_stdio()
 
-import uvicorn  # noqa: E402
+import uvicorn
 
-from app.core.config import DeploymentMode  # noqa: E402
-from app.core.deployment import load_deployment  # noqa: E402
-from app.main import app  # noqa: E402
+from app.core.deployment import load_deployment
+from app.core.lan import listen_host
+from app.main import app
 
 
 def main() -> None:
     cfg = load_deployment()
-    host = cfg.server_host if cfg.mode is DeploymentMode.SERVER else "127.0.0.1"
+    host = listen_host(cfg)
     port = cfg.server_port or 8765
     uvicorn.run(app, host=host, port=port, log_level="info", use_colors=False)
 

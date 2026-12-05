@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Clock, FileText, Printer, Store, X } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  FileText,
+  MessageCircle,
+  Printer,
+  Store,
+  X,
+} from "lucide-react";
 import { Order } from "../../api";
 import { useAppStore } from "../../store";
+import { shareReceiptOnWhatsApp } from "../../whatsapp";
 import { Badge, Button } from "../ui";
 
 export type ReceiptFormat = "A4" | "A5" | "80mm" | "58mm";
@@ -36,6 +45,8 @@ export function ReceiptModal({
 }: ReceiptModalProps) {
   const { businessProfile, printerSettings, currentUser } = useAppStore();
   const [format, setFormat] = useState<ReceiptFormat>(printerSettings.paperWidth);
+  const [sharing, setSharing] = useState(false);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
   const portalRef = useRef<HTMLDivElement | null>(null);
 
   // Create a dedicated print portal div and attach to body
@@ -98,6 +109,31 @@ export function ReceiptModal({
     }, 500);
   };
 
+  const handleWhatsApp = async () => {
+    setSharing(true);
+    setShareNotice(null);
+    try {
+      await shareReceiptOnWhatsApp(order, {
+        shopName: effectiveName,
+        shopAddress: effectiveAddress,
+        shopPhone: effectivePhone,
+        customerPhone,
+        customerName: order.customer_name,
+        cashierName: currentUser?.full_name,
+        footerNote: businessProfile.receiptFooterNote,
+      });
+      setShareNotice(
+        customerPhone
+          ? "WhatsApp opened with this receipt."
+          : "Select a contact in WhatsApp to send this receipt.",
+      );
+    } catch (err) {
+      setShareNotice((err as Error).message || "Could not open WhatsApp.");
+    } finally {
+      setSharing(false);
+    }
+  };
+
   const formattedDate = new Date(order.created_at || Date.now()).toLocaleString("en-NG", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -145,6 +181,16 @@ export function ReceiptModal({
                 <Badge variant={statusBadgeVariant} size="sm">
                   {paymentStatus}
                 </Badge>
+                {order.status === "PARTIALLY_RETURNED" && (
+                  <Badge variant="warning" size="sm">
+                    Partially returned
+                  </Badge>
+                )}
+                {order.status === "REFUNDED" && (
+                  <Badge variant="danger" size="sm">
+                    Refunded
+                  </Badge>
+                )}
                 {isReprint && (
                   <Badge variant="neutral" size="sm">
                     Reprint
@@ -439,18 +485,46 @@ export function ReceiptModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="md" onClick={handlePrint} leftIcon={<Printer size={15} />}>
-              Print ({format})
-            </Button>
-            <Button variant="outline" size="md" onClick={handlePrint} leftIcon={<FileText size={15} />}>
-              Save as PDF
+        <div className="p-4 bg-slate-50 dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="md" onClick={handlePrint} leftIcon={<Printer size={15} />}>
+                Print ({format})
+              </Button>
+              <Button variant="outline" size="md" onClick={handlePrint} leftIcon={<FileText size={15} />}>
+                Save as PDF
+              </Button>
+              <Button
+                variant="outline"
+                size="md"
+                onClick={handleWhatsApp}
+                loading={sharing}
+                disabled={sharing}
+                leftIcon={<MessageCircle size={15} className="text-emerald-600" />}
+                title={
+                  customerPhone
+                    ? `Send this receipt to ${customerPhone} on WhatsApp`
+                    : "No phone number saved for this customer. WhatsApp will ask you to choose a contact."
+                }
+              >
+                Send on WhatsApp
+              </Button>
+            </div>
+            <Button variant="primary" size="md" onClick={onClose}>
+              {isReprint ? "Close" : "Done (New Sale)"}
             </Button>
           </div>
-          <Button variant="primary" size="md" onClick={onClose}>
-            {isReprint ? "Close" : "Done (New Sale)"}
-          </Button>
+          {shareNotice && (
+            <p className="m-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {shareNotice}
+            </p>
+          )}
+          {!customerPhone && (
+            <p className="m-0 text-[11px] text-amber-600 dark:text-amber-400">
+              Tip: add a phone number to this customer in Customers → Edit Profile to send
+              receipts directly to their WhatsApp.
+            </p>
+          )}
         </div>
       </div>
     </div>

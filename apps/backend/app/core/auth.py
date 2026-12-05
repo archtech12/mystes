@@ -1,14 +1,44 @@
 """Authentication and role-based authorization dependencies."""
 
+import ipaddress
 import secrets
-from typing import Callable
-from fastapi import Depends, Header, HTTPException, status
+from collections.abc import Callable
+
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.config import DeploymentMode
 from app.core.deployment import load_deployment
 from app.database.session import get_db
 from app.models.auth import User, UserRole
+
+
+def is_loopback_host(host: str | None) -> bool:
+    """True when the request came from this machine."""
+    if not host:
+        return False
+    # "testclient" is the in-process pseudo-host used by Starlette's TestClient.
+    # A real network peer cannot present this value, so it is safe to treat as local.
+    if host in {"localhost", "testclient"}:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def require_local_request(request: Request) -> None:
+    """Deny device-management endpoints to LAN clients.
+
+    The shop server binds to 0.0.0.0 so phones can reach the business API, but
+    deployment, licensing and token settings must only be changed on the PC itself.
+    """
+    host = request.client.host if request.client else None
+    if not is_loopback_host(host):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This setting can only be changed on the shop PC itself.",
+        )
 
 
 def require_terminal_auth(

@@ -433,7 +433,7 @@ function App() {
         </header>
 
         {/* Page Body */}
-        <div className="content flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto space-y-4">
+        <div className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto space-y-4">
           {licenceStatus && (licenceStatus.read_only || licenceStatus.warning || licenceStatus.status === "TRIAL") && (
             <div
               className={`rounded-xl border px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
@@ -459,21 +459,6 @@ function App() {
           </div>
         </div>
       </main>
-
-      {/* ── Mobile Navigation Bar ── */}
-      <nav className="mobile-nav" aria-label="Mobile navigation">
-        {visibleNavItems.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={page === id ? "active" : ""}
-            onClick={() => setPage(id)}
-          >
-            <Icon size={18} />
-            <span>{label.replace("Overview", "Home")}</span>
-          </button>
-        ))}
-      </nav>
 
       {/* ── Command Palette Overlay (Ctrl+K) ── */}
       {commandOpen && (

@@ -49,18 +49,37 @@ export function setUserToken(token: string | null): void {
   activeUserToken = token;
 }
 
-async function stesFetch<T>(path: string, init?: RequestInit): Promise<T> {
+function serverBase(): string {
   if (!activeConfig?.serverUrl) {
     throw new Error("Shop Server URL is not configured.");
   }
-  const base = activeConfig.serverUrl.replace(/\/+$/, "");
+  return activeConfig.serverUrl.replace(/\/+$/, "");
+}
+
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") {
+      throw new Error("The shop PC did not answer within 8 seconds.");
+    }
+    throw new Error((err as Error).message || "Network request failed");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function stesFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const base = serverBase();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    ...(activeConfig.pairingToken ? { "X-STES-Terminal": activeConfig.pairingToken } : {}),
+    ...(activeConfig?.pairingToken ? { "X-STES-Terminal": activeConfig.pairingToken } : {}),
     ...(activeUserToken ? { "X-STES-User-Token": activeUserToken } : {}),
   };
 
-  const res = await fetch(`${base}/api/v1${path}`, { ...init, headers });
+  const res = await fetchWithTimeout(`${base}/api/v1${path}`, { ...init, headers });
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     throw new Error((body && typeof body.detail === "string" && body.detail) || `Request failed (${res.status})`);
@@ -68,8 +87,32 @@ async function stesFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export const verifyServerPairing = () =>
-  stesFetch<{ status: string }>("/deployment/terminal/verify");
+export async function verifyServerPairing(): Promise<void> {
+  const base = serverBase();
+  let health: Response;
+  try {
+    health = await fetchWithTimeout(`${base}/api/v1/health`);
+  } catch (err) {
+    throw new Error(
+      `The phone cannot reach ${base}. Use the same Wi-Fi as the shop PC, quit STES on the PC and open it again after LAN Server is on, and allow STES through Windows Firewall for port 8765. ${(err as Error).message}`,
+    );
+  }
+  if (!health.ok) {
+    throw new Error(`The shop PC at ${base} answered, but it is not a healthy STES server (${health.status}).`);
+  }
+  const verify = await fetchWithTimeout(`${base}/api/v1/deployment/terminal/verify`, {
+    headers: activeConfig?.pairingToken ? { "X-STES-Terminal": activeConfig.pairingToken } : {},
+  });
+  if (verify.status === 401) {
+    throw new Error("The shop PC is reachable, but this pairing code was rejected. Scan the QR on the shop PC again.");
+  }
+  if (verify.status === 403) {
+    throw new Error("That PC is reachable, but LAN Server is turned off. Turn it on in Settings, quit STES, and open it again.");
+  }
+  if (!verify.ok) {
+    throw new Error(`Pairing was refused by the shop PC (${verify.status}).`);
+  }
+}
 
 export const pinLogin = (username: string, pin: string) =>
   stesFetch<{ token: string; user: StaffUser }>("/auth/pin-login", {

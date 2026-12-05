@@ -9,13 +9,14 @@
       "package": "com.nurix.stesmobile",
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.VIBRATE"
       ]
     },
     "ios": {
       "bundleIdentifier": "com.nurix.stesmobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "Allow STES Mobile to scan product barcodes."
+        "NSCameraUsageDescription": "Allow STES Mobile to scan the shop pairing QR code and product barcodes."
       }
     },
     "plugins": [
@@ -30,9 +31,10 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow STES Mobile to scan product barcodes."
+          "cameraPermission": "Allow STES Mobile to scan the shop pairing QR code and product barcodes."
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "extra": {
       "eas": {

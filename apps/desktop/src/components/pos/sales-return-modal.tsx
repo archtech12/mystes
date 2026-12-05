@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, RotateCcw } from "lucide-react";
+import { AlertCircle, Info, RotateCcw } from "lucide-react";
 import {
   getProductUnits,
   getUnits,
@@ -10,6 +10,13 @@ import {
 } from "../../api";
 import { allowsFractionalUnit, formatQty, getUnitLabel } from "../../utils/uom";
 import { Button, Input, Modal } from "../ui";
+
+function fmt(value: string | number | null | undefined): string {
+  return `₦${Number(value ?? 0).toLocaleString("en-NG", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 export function SalesReturnModal({
   order,
@@ -46,6 +53,8 @@ export function SalesReturnModal({
   const currentUnit = activeUnits.find((u) => u.id === selectedUnitId);
   const allowFrac = allowsFractionalUnit(currentUnit, units);
   const orderItem = order.items.find((i) => i.product_id === selectedProductId);
+  const orderTotal = Number(order.total_amount) || 0;
+  const balanceDue = Number(order.balance_due ?? 0) || 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +97,20 @@ export function SalesReturnModal({
             <span>{error}</span>
           </div>
         )}
+
+        <div className="p-3 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/50 flex items-start gap-2 text-xs text-sky-700 dark:text-sky-300">
+          <Info size={15} className="shrink-0 mt-0.5" />
+          <span>
+            Refunds are based on the discounted amount actually charged ({fmt(orderTotal)}), not
+            the list price.
+            {balanceDue > 0 && (
+              <>
+                {" "}
+                The {fmt(balanceDue)} unpaid balance is credited before any cash is paid out.
+              </>
+            )}
+          </span>
+        </div>
 
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">

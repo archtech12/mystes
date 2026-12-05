@@ -100,11 +100,9 @@ fn start_backend() -> Result<Child, String> {
         .unwrap_or(Value::Null);
 
     let server_mode = configuration.get("mode").and_then(Value::as_str) == Some("server");
-    let host = if server_mode {
-        configuration.get("server_host").and_then(Value::as_str).unwrap_or("127.0.0.1")
-    } else {
-        "127.0.0.1"
-    };
+    // Server mode must accept both this PC (127.0.0.1) and the phone (LAN IP).
+    // The QR still advertises server_host; the process listens on every interface.
+    let host = if server_mode { "0.0.0.0" } else { "127.0.0.1" };
     let port = configuration.get("server_port").and_then(Value::as_u64).unwrap_or(8765).to_string();
 
     if let Ok(stream) = std::net::TcpStream::connect(format!("127.0.0.1:{port}")) {
@@ -124,12 +122,50 @@ fn start_backend() -> Result<Child, String> {
         .map_err(|error| format!("Could not start local STES backend at {}: {error}", python.display()))
 }
 
+/// Open an http(s) link in the operating system's default handler.
+///
+/// Only web links are accepted; the frontend uses this for WhatsApp receipt
+/// sharing, while `window.open` remains the browser fallback.
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Only http(s) links can be opened.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url.as_str()])
+            .spawn()
+            .map_err(|error| format!("Could not open link: {error}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|error| format!("Could not open link: {error}"))?;
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|error| format!("Could not open link: {error}"))?;
+    }
+
+    Ok(())
+}
+
 fn main() {
     let backend = start_backend().map_err(|error| eprintln!("{error}")).ok();
     let backend_process = BackendProcess(Arc::new(Mutex::new(backend)));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![open_external_url])
         .manage(backend_process)
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

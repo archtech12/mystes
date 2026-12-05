@@ -18,3 +18,4 @@ apps/backend/*.spec
 apps/desktop/src-tauri/binaries/*.exe
 tmp/
 .audit-pytest-*/
+.expo/

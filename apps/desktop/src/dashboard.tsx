@@ -133,7 +133,7 @@ export function DashboardView({
             Live figures from recorded sales, stock, supplier, and cashbook entries.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Badge variant="info" dot>
             {status?.deployment_mode.toUpperCase()} WORKSPACE
           </Badge>

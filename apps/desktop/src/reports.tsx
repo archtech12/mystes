@@ -104,7 +104,7 @@ export function ReportsPage() {
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <Button
             variant="outline"
             size="sm"

@@ -129,7 +129,7 @@ export function FinancePage() {
             Audit wholesale shipments (GRN), monitor supplier debt liabilities, and track physical cash movement.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             variant="outline"
             size="md"

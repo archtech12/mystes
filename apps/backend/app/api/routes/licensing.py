@@ -3,9 +3,10 @@
 import os
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.core.auth import require_local_request
 from app.core.licensing import (
     LicenceStatus,
     activate_with_signed_entitlement,
@@ -14,7 +15,11 @@ from app.core.licensing import (
     start_local_trial,
 )
 
-router = APIRouter(prefix="/licensing", tags=["licensing"])
+router = APIRouter(
+    prefix="/licensing",
+    tags=["licensing"],
+    dependencies=[Depends(require_local_request)],
+)
 
 
 class ActivateEnvelopeRequest(BaseModel):

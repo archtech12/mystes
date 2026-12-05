@@ -6,11 +6,13 @@ import {
   CreditCard,
   Edit3,
   Eye,
+  MessageCircle,
   RefreshCw,
   UserPlus,
   Users,
 } from "lucide-react";
 import { Customer, getCustomers } from "./api";
+import { openWhatsAppChat } from "./whatsapp";
 import { CustomerDrawer } from "./components/customers/customer-drawer";
 import { CustomerProfileView } from "./components/customers/customer-profile-view";
 import { RecordPaymentModal } from "./components/customers/record-payment-modal";
@@ -159,7 +161,7 @@ export function CustomersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -338,7 +340,26 @@ export function CustomersPage() {
                               </button>
                             </td>
                             <td className="py-3 px-4 text-surface-600 dark:text-surface-300">
-                              {c.phone ?? "—"}
+                              {c.phone ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span>{c.phone}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      openWhatsAppChat(c.phone).catch((err) =>
+                                        setNotice((err as Error).message),
+                                      );
+                                    }}
+                                    className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                                    title={`Chat with ${c.name} on WhatsApp`}
+                                    aria-label={`Chat with ${c.name} on WhatsApp`}
+                                  >
+                                    <MessageCircle size={13} />
+                                  </button>
+                                </div>
+                              ) : (
+                                "—"
+                              )}
                             </td>
                             <td className="py-3 px-4">
                               <Badge variant="neutral" size="sm">

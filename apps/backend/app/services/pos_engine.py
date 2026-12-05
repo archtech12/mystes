@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import get_settings
+from app.models.auth import UserActivityLog, UserRole
 from app.models.customer import Customer, CustomerStatus, LedgerEntryType
 from app.models.finance import CashbookEntry, PaymentType
 from app.models.inventory import MovementType, Product, StockMovement
@@ -76,7 +78,28 @@ class PosCheckoutEngine:
         self.stock_engine = StockEngine(db)
         self.unit_conversion = UnitConversionService(db)
 
-    def checkout(self, request: CheckoutRequest) -> Order:
+    def _log_activity(
+        self, user_id: int | None, action: str, resource_id: str, details: str
+    ) -> None:
+        """Attach an audit row to the same transaction as the sale/refund."""
+        self.db.add(
+            UserActivityLog(
+                user_id=user_id,
+                action=action,
+                resource_type="order",
+                resource_id=resource_id,
+                details=details[:500],
+            )
+        )
+
+    def checkout(
+        self,
+        request: CheckoutRequest,
+        *,
+        actor_role: UserRole | str = UserRole.OWNER,
+        actor_user_id: int | None = None,
+    ) -> Order:
+        role = actor_role.value if isinstance(actor_role, UserRole) else str(actor_role).upper()
         if request.client_request_id:
             existing_order = self.db.scalars(
                 select(Order)
@@ -92,6 +115,7 @@ class PosCheckoutEngine:
 
         # 1. Fetch products, resolve units, and compute aggregate base quantities
         order_items_to_create = []
+        price_overrides: list[dict[str, str]] = []
         subtotal = Decimal("0.00")
         aggregate_base_by_product: dict[int, tuple[Product, Decimal]] = {}
 
@@ -108,18 +132,37 @@ class PosCheckoutEngine:
                 )
             )
 
-            unit_price = (
-                item.unit_price
-                if item.unit_price is not None
-                else self.unit_conversion.resolve_selling_price(
-                    product, product_unit, request.price_tier
-                )
-            )
+            # The server is the single source of truth for prices. A client-supplied
+            # price is only honoured for managers/owners and is always audited.
+            authoritative_price = self.unit_conversion.resolve_selling_price(
+                product, product_unit, request.price_tier
+            ).quantize(Decimal("0.01"))
+            unit_price = authoritative_price
+            if item.unit_price is not None:
+                requested_price = item.unit_price.quantize(Decimal("0.01"))
+                if requested_price != authoritative_price:
+                    if role not in {UserRole.OWNER.value, UserRole.MANAGER.value}:
+                        raise ValueError(
+                            f"Changing the selling price of {product.name} requires a "
+                            "manager or owner login."
+                        )
+                    if not get_settings().allow_manager_price_override:
+                        raise ValueError("Manual price overrides are disabled for this business.")
+                    if requested_price < Decimal("0.00"):
+                        raise ValueError("Unit price cannot be negative.")
+                    unit_price = requested_price
+                    price_overrides.append(
+                        {
+                            "product": f"{product.name} ({product.sku})",
+                            "from": str(authoritative_price),
+                            "to": str(requested_price),
+                        }
+                    )
             line_total = (unit_price * item.quantity).quantize(Decimal("0.01"))
             subtotal += line_total
 
             prev_product, prev_base = aggregate_base_by_product.get(
-                product.id, (product, Decimal("0"))
+                product.id, (product, Decimal(0))
             )
             aggregate_base_by_product[product.id] = (prev_product, prev_base + base_quantity)
 
@@ -166,7 +209,29 @@ class PosCheckoutEngine:
                 )
             )
 
-        total_amount = max(Decimal("0.00"), subtotal - request.discount + additional_charges_total)
+        discount = request.discount.quantize(Decimal("0.01"))
+        if discount < Decimal("0.00"):
+            raise ValueError("Discount cannot be negative.")
+        if discount > subtotal:
+            raise ValueError(
+                f"Discount (₦{discount:,.2f}) cannot exceed the order subtotal (₦{subtotal:,.2f})."
+            )
+        if discount > Decimal("0.00"):
+            settings = get_settings()
+            max_percent = (
+                Decimal(str(settings.manager_max_discount_percent))
+                if role in {UserRole.OWNER.value, UserRole.MANAGER.value}
+                else Decimal(str(settings.cashier_max_discount_percent))
+            )
+            allowed_discount = (subtotal * max_percent / Decimal(100)).quantize(Decimal("0.01"))
+            if discount > allowed_discount:
+                raise ValueError(
+                    f"A discount of ₦{discount:,.2f} exceeds the {max_percent.normalize()}% "
+                    f"limit for this login (maximum ₦{allowed_discount:,.2f}). "
+                    "Ask a manager or owner to approve a larger discount."
+                )
+
+        total_amount = max(Decimal("0.00"), subtotal - discount + additional_charges_total)
 
         customer: Customer | None = None
         if request.customer_id is not None:
@@ -214,7 +279,7 @@ class PosCheckoutEngine:
             receipt_number=receipt_number,
             status=OrderStatus.COMPLETED.value,
             subtotal=subtotal,
-            discount=request.discount,
+            discount=discount,
             additional_charges_total=additional_charges_total,
             total_amount=total_amount,
             payment_method=request.payment_method.value,
@@ -231,6 +296,23 @@ class PosCheckoutEngine:
         )
         self.db.add(order)
         self.db.flush()
+
+        if discount > Decimal("0.00"):
+            self._log_activity(
+                actor_user_id,
+                "POS_DISCOUNT",
+                str(order.id),
+                f"Discount ₦{discount:,.2f} on {receipt_number} "
+                f"(subtotal ₦{subtotal:,.2f}, total ₦{total_amount:,.2f}).",
+            )
+        for override in price_overrides:
+            self._log_activity(
+                actor_user_id,
+                "POS_PRICE_OVERRIDE",
+                str(order.id),
+                f"{override['product']} price changed from ₦{override['from']} to "
+                f"₦{override['to']} on {receipt_number}.",
+            )
 
         for charge_row in charges_to_create:
             charge_row.order_id = order.id
@@ -322,7 +404,13 @@ class PosCheckoutEngine:
         self.db.refresh(order)
         return order
 
-    def return_order_items(self, receipt_number: str, request: SalesReturnRequest) -> Order:
+    def return_order_items(
+        self,
+        receipt_number: str,
+        request: SalesReturnRequest,
+        *,
+        actor_user_id: int | None = None,
+    ) -> Order:
         """Process a customer return against a completed order using unified UOM conversion."""
         order = self.db.scalars(
             select(Order)
@@ -332,15 +420,40 @@ class PosCheckoutEngine:
         if not order:
             raise ValueError(f"Order {receipt_number} not found.")
 
+        if order.status == OrderStatus.REFUNDED.value:
+            raise ValueError(f"Order {receipt_number} has already been fully refunded.")
+        if order.status not in {
+            OrderStatus.COMPLETED.value,
+            OrderStatus.PARTIALLY_RETURNED.value,
+        }:
+            raise ValueError(
+                f"Only completed sales can be returned. Order {receipt_number} is {order.status}."
+            )
+
         warehouse_id = self.stock_engine.get_or_create_default_warehouse().id
 
-        # Aggregate original sold base quantities per product on this order
+        # Aggregate original sold base quantities and line values per product on this order
         sold_base_by_product: dict[int, Decimal] = {}
         sold_value_by_product: dict[int, Decimal] = {}
         for oi in order.items:
             base_q = Decimal(str(oi.base_quantity if oi.base_quantity is not None else oi.quantity))
-            sold_base_by_product[oi.product_id] = sold_base_by_product.get(oi.product_id, Decimal("0")) + base_q
-            sold_value_by_product[oi.product_id] = sold_value_by_product.get(oi.product_id, Decimal("0")) + oi.line_total
+            sold_base_by_product[oi.product_id] = sold_base_by_product.get(oi.product_id, Decimal(0)) + base_q
+            sold_value_by_product[oi.product_id] = sold_value_by_product.get(oi.product_id, Decimal(0)) + oi.line_total
+
+        # Refunds must be based on what the customer actually owed/paid for the order
+        # (after discount and including charges), not the pre-discount list value.
+        # Allocate the order total across products in proportion to their line value so
+        # that a full return refunds exactly the order total, never more.
+        order_subtotal = Decimal(str(order.subtotal))
+        order_total = Decimal(str(order.total_amount))
+        paid_per_base_by_product: dict[int, Decimal] = {}
+        for pid, line_value in sold_value_by_product.items():
+            sold_base = sold_base_by_product.get(pid, Decimal(0))
+            if order_subtotal > Decimal("0.00") and sold_base > Decimal("0.00"):
+                paid_value = line_value * order_total / order_subtotal
+                paid_per_base_by_product[pid] = paid_value / sold_base
+            else:
+                paid_per_base_by_product[pid] = Decimal("0.00")
 
         # Subtract already returned base quantities for this receipt
         prior_returns = list(
@@ -354,9 +467,20 @@ class PosCheckoutEngine:
         returned_base_by_product: dict[int, Decimal] = {}
         for mv in prior_returns:
             returned_base_by_product[mv.product_id] = (
-                returned_base_by_product.get(mv.product_id, Decimal("0"))
+                returned_base_by_product.get(mv.product_id, Decimal(0))
                 + Decimal(str(mv.quantity_delta))
             )
+
+        prior_refund_value = sum(
+            (
+                paid_per_base_by_product.get(pid, Decimal("0.00")) * base_qty
+                for pid, base_qty in returned_base_by_product.items()
+            ),
+            Decimal("0.00"),
+        )
+        remaining_refundable = max(
+            Decimal("0.00"), (order_total - prior_refund_value).quantize(Decimal("0.01"))
+        )
 
         total_refund = Decimal("0.00")
         movements_to_apply = []
@@ -376,23 +500,37 @@ class PosCheckoutEngine:
             )
 
             sold_total = sold_base_by_product[ret_item.product_id]
-            already_returned = returned_base_by_product.get(ret_item.product_id, Decimal("0"))
-            pending = requested_by_product.get(ret_item.product_id, Decimal("0")) + base_qty
+            already_returned = returned_base_by_product.get(ret_item.product_id, Decimal(0))
+            pending = requested_by_product.get(ret_item.product_id, Decimal(0)) + base_qty
             if already_returned + pending > sold_total:
-                remaining = max(Decimal("0"), sold_total - already_returned)
+                remaining = max(Decimal(0), sold_total - already_returned)
                 raise ValueError(
                     f"Return quantity exceeds remaining returnable balance for {product.name} "
                     f"({remaining.normalize()} {product.unit_of_measure} returnable)."
                 )
             requested_by_product[ret_item.product_id] = pending
 
-            # Compute refund proportionally to sold value per base unit on this order
-            avg_base_price = sold_value_by_product[ret_item.product_id] / sold_total
+            # Refund at the effective paid-per-base-unit rate for this order line
+            avg_base_price = paid_per_base_by_product.get(
+                ret_item.product_id, Decimal("0.00")
+            )
             line_refund = (avg_base_price * base_qty).quantize(Decimal("0.01"))
             total_refund += line_refund
             movements_to_apply.append(
                 (product, ret_item.quantity, base_qty, product_unit, unit_code, conversion_factor)
             )
+
+        fully_returned = all(
+            (returned_base_by_product.get(pid, Decimal(0)) + requested_by_product.get(pid, Decimal(0)))
+            >= sold_total
+            for pid, sold_total in sold_base_by_product.items()
+        )
+        # Never refund more than the order total actually charged (minus prior refunds).
+        total_refund = (
+            remaining_refundable
+            if fully_returned
+            else min(total_refund, remaining_refundable)
+        )
 
         clean_reason = request.reason.strip() if request.reason and request.reason.strip() else "Customer return"
 
@@ -418,6 +556,9 @@ class PosCheckoutEngine:
                 if customer:
                     credit_reduction = min(total_refund, order.balance_due)
                     order.balance_due -= credit_reduction
+                    if order.balance_due <= Decimal("0.00"):
+                        order.balance_due = Decimal("0.00")
+                        order.payment_status = "PAID"
                     CustomerService(self.db).append_ledger_entry(
                         customer=customer,
                         entry_type=LedgerEntryType.ADJUSTMENT,
@@ -451,14 +592,18 @@ class PosCheckoutEngine:
                     )
                 )
 
-        # Mark REFUNDED only when all sold items on the receipt have been returned
-        fully_returned = all(
-            (returned_base_by_product.get(pid, Decimal("0")) + requested_by_product.get(pid, Decimal("0")))
-            >= sold_total
-            for pid, sold_total in sold_base_by_product.items()
-        )
+        # Reflect the remaining returnable state on the order
         if fully_returned:
             order.status = OrderStatus.REFUNDED.value
+        else:
+            order.status = OrderStatus.PARTIALLY_RETURNED.value
+
+        self._log_activity(
+            actor_user_id,
+            "POS_RETURN",
+            str(order.id),
+            f"Return on {receipt_number}: refund ₦{total_refund:,.2f}. {clean_reason}",
+        )
 
         self.db.commit()
         self.db.refresh(order)

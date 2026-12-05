@@ -40,7 +40,7 @@ class OrderItemSchema(BaseModel):
 
     @field_validator("quantity", mode="before")
     @classmethod
-    def _clean_qty(cls, v: Decimal | int | float | None) -> int | float:
+    def _clean_qty(cls, v: Decimal | float | None) -> int | float:
         return serialize_qty(v)
 
 
@@ -86,7 +86,9 @@ def checkout(
     payload.created_by_user_id = current_user.id
     engine = PosCheckoutEngine(db)
     try:
-        return engine.checkout(payload)
+        return engine.checkout(
+            payload, actor_role=current_user.role, actor_user_id=current_user.id
+        )
     except (InsufficientStockError, UnitConversionError, ValueError) as err:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(err)) from err
@@ -98,12 +100,14 @@ def return_order_items(
     payload: SalesReturnRequest,
     db: Session = Depends(get_db),
     _auth: str = Depends(require_terminal_auth),
-    _user: User = Depends(require_role(UserRole.OWNER, UserRole.MANAGER, UserRole.CASHIER)),
+    current_user: User = Depends(require_role(UserRole.OWNER, UserRole.MANAGER, UserRole.CASHIER)),
     _licence: LicenceStatus = Depends(require_active_licence),
 ) -> Order:
     engine = PosCheckoutEngine(db)
     try:
-        return engine.return_order_items(receipt_number, payload)
+        return engine.return_order_items(
+            receipt_number, payload, actor_user_id=current_user.id
+        )
     except (InsufficientStockError, UnitConversionError, ValueError) as err:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(err)) from err

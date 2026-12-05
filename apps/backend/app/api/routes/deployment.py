@@ -2,9 +2,10 @@ import secrets
 import socket
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 
+from app.core.auth import require_local_request
 from app.core.config import DeploymentMode
 from app.core.deployment import DeploymentConfiguration, load_deployment, save_deployment
 
@@ -26,12 +27,20 @@ def public_configuration(configuration: DeploymentConfiguration) -> DeploymentCo
     )
 
 
-@router.get("", response_model=DeploymentConfiguration)
+@router.get(
+    "",
+    response_model=DeploymentConfiguration,
+    dependencies=[Depends(require_local_request)],
+)
 def get_deployment() -> DeploymentConfiguration:
     return public_configuration(load_deployment())
 
 
-@router.put("", response_model=DeploymentConfiguration)
+@router.put(
+    "",
+    response_model=DeploymentConfiguration,
+    dependencies=[Depends(require_local_request)],
+)
 def update_deployment(configuration: DeploymentConfiguration) -> DeploymentConfiguration:
     try:
         return public_configuration(save_deployment(configuration))
@@ -39,7 +48,11 @@ def update_deployment(configuration: DeploymentConfiguration) -> DeploymentConfi
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
-@router.get("/server-addresses", response_model=list[str])
+@router.get(
+    "/server-addresses",
+    response_model=list[str],
+    dependencies=[Depends(require_local_request)],
+)
 def server_addresses() -> list[str]:
     addresses = {"127.0.0.1"}
     try:
@@ -49,7 +62,11 @@ def server_addresses() -> list[str]:
     return sorted(addresses)
 
 
-@router.post("/test-connection", response_model=ConnectionResult)
+@router.post(
+    "/test-connection",
+    response_model=ConnectionResult,
+    dependencies=[Depends(require_local_request)],
+)
 def test_connection(configuration: DeploymentConfiguration) -> ConnectionResult:
     if configuration.mode is not DeploymentMode.CLIENT or not configuration.client_server_url:
         raise HTTPException(

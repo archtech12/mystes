@@ -49,6 +49,14 @@ class Settings(BaseSettings):
         "*",
     ]
 
+    # --- POS controls ---
+    # Cashiers may only discount up to this percentage of the order subtotal.
+    cashier_max_discount_percent: float = 5.0
+    # Managers/owners may discount up to this percentage (100 = no discount on the discount).
+    manager_max_discount_percent: float = 100.0
+    # Allow managers/owners to override a line selling price at checkout.
+    allow_manager_price_override: bool = True
+
     # --- Smart Capture / Vision OCR ---
     gemini_api_key: str | None = None  # Set via STES_GEMINI_API_KEY env var
     gemini_model: str = "gemini-2.0-flash"  # Override with STES_GEMINI_MODEL

@@ -158,7 +158,7 @@ def sales_summary(
             select(Order)
             .where(Order.created_at >= start)
             .where(Order.created_at <= end)
-            .where(Order.status == "COMPLETED")
+            .where(Order.status.in_(["COMPLETED", "PARTIALLY_RETURNED"]))
         ).all()
     )
 

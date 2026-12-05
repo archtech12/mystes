@@ -9,6 +9,7 @@ import {
   Info,
   Mail,
   MapPin,
+  MessageCircle,
   Package,
   Phone,
   Printer,
@@ -31,6 +32,7 @@ import {
   reverseCustomerPayment,
 } from "../../api";
 import { useAppStore } from "../../store";
+import { openWhatsAppChat, shareReceiptOnWhatsApp } from "../../whatsapp";
 import { ReceiptModal } from "../pos/receipt-modal";
 import {
   Badge,
@@ -149,6 +151,33 @@ export function CustomerProfileView({
   const debtNum = Number(profile.outstanding_balance) || 0;
   const creditLimitNum = Number(profile.credit_limit) || 0;
 
+  const handleChatOnWhatsApp = async () => {
+    try {
+      await openWhatsAppChat(
+        profile.phone,
+        `Hello ${profile.name}, this is ${businessProfile.shopName}.`,
+      );
+    } catch (err) {
+      onNotify((err as Error).message || "Could not open WhatsApp.");
+    }
+  };
+
+  const handleShareReceipt = async (ord: Order) => {
+    try {
+      await shareReceiptOnWhatsApp(ord, {
+        shopName: businessProfile.shopName,
+        shopAddress: businessProfile.shopAddress,
+        shopPhone: businessProfile.shopPhone,
+        customerPhone: profile.phone,
+        customerName: profile.name,
+        footerNote: businessProfile.receiptFooterNote,
+      });
+      onNotify("WhatsApp opened with the receipt.");
+    } catch (err) {
+      onNotify((err as Error).message || "Could not open WhatsApp.");
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Bar */}
@@ -158,7 +187,7 @@ export function CustomerProfileView({
             Directory
           </Button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-bold text-slate-900 dark:text-slate-50 m-0">
                 {profile.name}
               </h1>
@@ -185,7 +214,21 @@ export function CustomerProfileView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleChatOnWhatsApp}
+            disabled={!profile.phone}
+            leftIcon={<MessageCircle size={14} className="text-emerald-600" />}
+            title={
+              profile.phone
+                ? `Chat with ${profile.name} on WhatsApp`
+                : "Add a phone number to this customer to chat on WhatsApp"
+            }
+          >
+            WhatsApp
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -427,14 +470,29 @@ export function CustomerProfileView({
                             </Badge>
                           </td>
                           <td className="py-3 px-4 text-right">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setReprintOrder(ord)}
-                              leftIcon={<Printer size={12} />}
-                            >
-                              Reprint
-                            </Button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setReprintOrder(ord)}
+                                leftIcon={<Printer size={12} />}
+                              >
+                                Receipt
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleShareReceipt(ord)}
+                                leftIcon={<MessageCircle size={12} className="text-emerald-600" />}
+                                title={
+                                  profile.phone
+                                    ? `Send receipt ${ord.receipt_number} to ${profile.phone} on WhatsApp`
+                                    : "No phone saved. WhatsApp will ask you to choose a contact."
+                                }
+                              >
+                                WhatsApp
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );

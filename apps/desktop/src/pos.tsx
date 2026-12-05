@@ -37,6 +37,7 @@ import { ReceiptModal } from "./components/pos/receipt-modal";
 import { SalesReturnModal } from "./components/pos/sales-return-modal";
 import { SmartCaptureModal } from "./components/pos/smart-capture-modal";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, SearchInput } from "./components/ui";
+import { useAppStore } from "./store";
 import { EmptyState, ErrorState, LoadingState } from "./ui";
 import {
   allowsFractionalUnit,
@@ -54,6 +55,7 @@ type CartEntry = {
 };
 
 export function PosPage() {
+  const { currentUser } = useAppStore();
   const [tab, setTab] = useState<"register" | "history">("register");
   const [products, setProducts] = useState<Product[] | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -262,6 +264,10 @@ export function PosPage() {
   const subtotal = cart.reduce((sum, item) => sum + cartUnitPrice(item) * item.quantity, 0);
   const chargesTotal = additionalCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
   const total = Math.max(0, subtotal - discount + chargesTotal);
+  const isManager =
+    !currentUser || currentUser.role === "OWNER" || currentUser.role === "MANAGER";
+  const discountCapPercent = isManager ? 100 : 5;
+  const maxDiscount = Math.floor(subtotal * discountCapPercent) / 100;
 
   // Quick denomination adders for cash tenders
   const addQuickCash = (amount: number) => {
@@ -271,11 +277,26 @@ export function PosPage() {
 
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) ?? null;
 
+  const openSavedReceipt = (ord: Order) => {
+    const cust = ord.customer_id
+      ? customers.find((entry) => entry.id === ord.customer_id) ?? null
+      : null;
+    setReceiptCustomer(cust);
+    setCompletedOrder(ord);
+  };
+
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) return;
     if (paymentMethod === "CREDIT" && !selectedCustomerId) {
       setError("Please select a registered customer for a credit sale.");
+      return;
+    }
+    if (discount > maxDiscount + 0.001) {
+      setError(
+        `This login can apply up to ₦${maxDiscount.toLocaleString()} discount ` +
+          `(${discountCapPercent}% of the subtotal). Ask a manager or owner to approve more.`,
+      );
       return;
     }
     setProcessing(true);
@@ -743,15 +764,27 @@ export function PosPage() {
                         <span className="font-semibold tabular-nums">₦{subtotal.toLocaleString()}</span>
                       </div>
                       <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
-                        <span>Discount (₦)</span>
+                        <span className="flex items-center gap-1.5">
+                          Discount (₦)
+                          {!isManager && (
+                            <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                              max {discountCapPercent}%
+                            </span>
+                          )}
+                        </span>
                         <input
                           type="number"
                           min="0"
-                          max={subtotal}
+                          max={maxDiscount}
                           step="0.01"
                           value={discount || ""}
                           placeholder="0"
                           onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))}
+                          title={
+                            isManager
+                              ? "Manager / owner discount"
+                              : `Cashier discount limit: ₦${maxDiscount.toLocaleString()} (${discountCapPercent}%)`
+                          }
                           className="w-24 text-right text-xs py-1 px-2 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                         />
                       </div>
@@ -1042,7 +1075,17 @@ export function PosPage() {
                         className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
                       >
                         <td className="py-3 px-4 font-mono font-bold text-brand-600 dark:text-brand-400">
-                          {ord.receipt_number}
+                          <div>{ord.receipt_number}</div>
+                          {ord.status === "PARTIALLY_RETURNED" && (
+                            <Badge variant="warning" size="sm">
+                              Partly returned
+                            </Badge>
+                          )}
+                          {ord.status === "REFUNDED" && (
+                            <Badge variant="danger" size="sm">
+                              Refunded
+                            </Badge>
+                          )}
                         </td>
                         <td className="py-3 px-4 font-medium">
                           {ord.customer_name ?? <span className="text-slate-400">Walk-in</span>}
@@ -1069,7 +1112,8 @@ export function PosPage() {
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1.5">
-                            {ord.status !== "REFUNDED" && (
+                            {(ord.status === "COMPLETED" ||
+                              ord.status === "PARTIALLY_RETURNED") && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -1082,7 +1126,7 @@ export function PosPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => setCompletedOrder(ord)}
+                              onClick={() => openSavedReceipt(ord)}
                               leftIcon={<Printer size={13} />}
                             >
                               View Receipt

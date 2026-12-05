@@ -15,6 +15,7 @@ import {
   Palette,
   Power,
   Printer,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Save,
@@ -24,6 +25,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import {
   BackupEntry,
   clearSmartCaptureConfig,
@@ -42,6 +44,7 @@ import {
   saveSmartCaptureConfig,
   SmartCaptureProviderStatus,
 } from "./api";
+import { buildPairingQrPayload, preferredLanHost } from "./pairing-qr";
 import {
   Badge,
   Button,
@@ -56,6 +59,43 @@ import {
 import { UsersSettingsSection } from "./components/settings/users-section";
 import { useAppStore } from "./store";
 import { Toast } from "./ui";
+
+function MobilePairingQr({
+  host,
+  port,
+  token,
+}: {
+  host: string;
+  port: number;
+  token: string | null;
+}) {
+  const phoneCanReach = host !== "127.0.0.1" && host !== "localhost";
+  const payload = phoneCanReach && token ? buildPairingQrPayload(`http://${host}:${port}`, token) : null;
+  return (
+    <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-2">
+      <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+        <QrCode size={14} />
+        Pair STES Mobile
+      </div>
+      {payload ? (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="bg-white p-2 rounded-lg w-fit">
+            <QRCodeSVG value={payload} size={168} level="M" />
+          </div>
+          <p className="text-[11px] text-slate-500 m-0 max-w-xs">
+            Quit STES and open it again after turning the LAN server on. Then on the phone open STES Mobile, choose Connect to shop PC, and tap Scan Pairing QR. The phone must be on the same Wi-Fi.
+          </p>
+        </div>
+      ) : (
+        <p className="text-[11px] text-amber-600 dark:text-amber-400 m-0">
+          {token
+            ? "This server is bound to this PC only. Choose a shop LAN address, turn the server off, then turn it on again so the phone can scan a reachable QR code."
+            : "Pairing token is not available yet. Turn the LAN Server on, then reopen this screen."}
+        </p>
+      )}
+    </div>
+  );
+}
 
 type SettingsSection =
   | "business"
@@ -187,8 +227,9 @@ export function SettingsPage() {
 
     getServerAddresses()
       .then((addrs) => {
-        setServerAddresses(addrs);
-        const lan = addrs.find((ip) => ip !== "127.0.0.1" && ip !== "localhost");
+        const lan = preferredLanHost(addrs);
+        const ordered = lan ? [lan, ...addrs.filter((ip) => ip !== lan)] : addrs;
+        setServerAddresses(ordered);
         if (lan) {
           setSelectedServerHost((prev) => (prev === "127.0.0.1" ? lan : prev));
         }
@@ -817,7 +858,7 @@ export function SettingsPage() {
                               setDeployment(saved);
                               const tok = await getLocalTerminalToken();
                               setPairingToken(tok.token);
-                              setNotice("LAN Server enabled. Restart STES once so client machines can connect to this PC.");
+                              setNotice("LAN Server enabled. Quit STES completely and open it again so this PC listens for the phone. Then scan the QR from STES Mobile.");
                             } catch (err) {
                               setDeploymentError((err as Error).message);
                             } finally {
@@ -888,6 +929,12 @@ export function SettingsPage() {
                         <p className="text-[10px] text-slate-400 m-0">
                           Rotating the token or turning the server OFF immediately stops unauthorized client devices from making requests.
                         </p>
+
+                        <MobilePairingQr
+                          host={deployment.server_host}
+                          port={deployment.server_port}
+                          token={pairingToken}
+                        />
                       </div>
                     )}
                   </div>
