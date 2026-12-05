@@ -19,7 +19,7 @@ export function ActivationGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [pastedJson, setPastedJson] = useState("");
   const [licenceCode, setLicenceCode] = useState("");
-  const [portalUrl, setPortalUrl] = useState("https://api.nurixsolutions.com");
+  const [portalUrl, setPortalUrl] = useState("https://mystes.onrender.com");
 
   const refreshStatus = async (attempts = 8) => {
     setLoading(true);
@@ -204,7 +204,7 @@ export function ActivationGate({ children }: { children: React.ReactNode }) {
               type="url"
               value={portalUrl}
               onChange={(e) => setPortalUrl(e.target.value)}
-              placeholder="Nurix Portal URL (e.g. https://api.nurixsolutions.com)"
+              placeholder="Nurix Portal URL (e.g. https://mystes.onrender.com)"
               className="w-full rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-[11px] font-mono text-slate-400 focus:outline-none focus:border-brand-500"
             />
             <p className="text-[10px] text-slate-500 m-0">

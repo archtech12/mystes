@@ -64,7 +64,7 @@ def activate_online(payload: ActivateOnlineRequest) -> LicenceStatus:
     base_url = (
         payload.portal_url
         or os.environ.get("NURIX_PORTAL_URL")
-        or "https://api.nurixsolutions.com"
+        or "https://mystes.onrender.com"
     ).rstrip("/")
     req_data = export_activation_request()
     try:
