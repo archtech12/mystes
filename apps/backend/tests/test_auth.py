@@ -53,6 +53,29 @@ def test_quick_pin_login(tmp_path, monkeypatch) -> None:
     assert bad.status_code == 401
 
 
+def test_username_pin_login_for_mobile(tmp_path, monkeypatch) -> None:
+    client = _client(tmp_path, monkeypatch)
+
+    res = client.post(
+        "/api/v1/auth/pin-login",
+        json={"username": "owner", "pin": "1234", "device_id": "mobile"},
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["user"]["username"] == "owner"
+    assert data["token"]
+
+    wrong_pin = client.post(
+        "/api/v1/auth/pin-login", json={"username": "owner", "pin": "9999"}
+    )
+    assert wrong_pin.status_code == 401
+
+    unknown_user = client.post(
+        "/api/v1/auth/pin-login", json={"username": "nobody", "pin": "1234"}
+    )
+    assert unknown_user.status_code == 401
+
+
 def test_user_creation_and_role_permissions(tmp_path, monkeypatch) -> None:
     client = _client(tmp_path, monkeypatch)
     owner_token = client.post(

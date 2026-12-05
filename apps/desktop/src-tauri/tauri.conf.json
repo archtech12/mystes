@@ -36,7 +36,8 @@
     "longDescription": "STES 2.0 is a commercial offline-first ERP and POS system by Nurix Solution for retail and wholesale businesses.",
     "windows": {
       "nsis": {
-        "installMode": "both"
+        "installMode": "both",
+        "installerHooks": "windows/installer-hooks.nsh"
       }
     }
   }

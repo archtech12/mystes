@@ -98,6 +98,20 @@ class UserService:
                 return u
         raise AuthenticationError("Invalid PIN.")
 
+    def authenticate_username_pin(self, username: str, pin: str) -> User:
+        """Authenticate a phone/staff user with their username and PIN."""
+        user = self.get_by_username(username)
+        if not user:
+            raise AuthenticationError("Invalid username or PIN.")
+        if not user.is_active:
+            raise AuthenticationError("Account is suspended. Contact store management.")
+        if not user.pin_hash or not verify_secret(pin, user.pin_hash):
+            raise AuthenticationError("Invalid username or PIN.")
+
+        user.last_login_at = datetime.now(timezone.utc)
+        self.db.commit()
+        return user
+
     def create_session(self, user_id: int, device_id: str | None = None) -> UserSession:
         user = self.get_by_id(user_id)
         if not user or not user.is_active:

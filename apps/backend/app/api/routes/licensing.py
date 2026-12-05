@@ -61,7 +61,11 @@ def activate_offline(payload: ActivateEnvelopeRequest) -> LicenceStatus:
 
 @router.post("/activate-online", response_model=LicenceStatus)
 def activate_online(payload: ActivateOnlineRequest) -> LicenceStatus:
-    base_url = (payload.portal_url or os.environ.get("NURIX_PORTAL_URL") or "http://localhost:8100").rstrip("/")
+    base_url = (
+        payload.portal_url
+        or os.environ.get("NURIX_PORTAL_URL")
+        or "https://api.nurixsolutions.com"
+    ).rstrip("/")
     req_data = export_activation_request()
     try:
         resp = httpx.post(

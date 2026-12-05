@@ -19,23 +19,36 @@ export function ActivationGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [pastedJson, setPastedJson] = useState("");
   const [licenceCode, setLicenceCode] = useState("");
-  const [portalUrl, setPortalUrl] = useState("http://localhost:8100");
+  const [portalUrl, setPortalUrl] = useState("https://api.nurixsolutions.com");
 
-  const refreshStatus = async () => {
+  const refreshStatus = async (attempts = 8) => {
     setLoading(true);
     setError(null);
-    try {
-      const st = await getLicenceStatus();
-      setLicenceStatus(st);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        const st = await getLicenceStatus();
+        setLicenceStatus(st);
+        setLoading(false);
+        return;
+      } catch (err) {
+        if (attempt === attempts) {
+          const message = (err as Error).message;
+          setError(
+            message === "Failed to fetch" || message === "Unable to contact the local STES service."
+              ? "The local STES service is starting or unreachable. Please wait a moment and retry."
+              : message,
+          );
+          setLoading(false);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
     }
   };
 
   useEffect(() => {
-    refreshStatus();
+    void refreshStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleStartTrial = async () => {
@@ -130,7 +143,14 @@ export function ActivationGate({ children }: { children: React.ReactNode }) {
           {error && (
             <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-800/60 text-xs text-rose-300 flex items-center gap-2">
               <AlertCircle size={15} className="shrink-0" />
-              <span>{error}</span>
+              <span className="flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={() => void refreshStatus()}
+                className="rounded-lg border border-rose-700/70 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/40"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -184,9 +204,13 @@ export function ActivationGate({ children }: { children: React.ReactNode }) {
               type="url"
               value={portalUrl}
               onChange={(e) => setPortalUrl(e.target.value)}
-              placeholder="Nurix Portal URL (e.g. https://nurixsolutions.com)"
+              placeholder="Nurix Portal URL (e.g. https://api.nurixsolutions.com)"
               className="w-full rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-[11px] font-mono text-slate-400 focus:outline-none focus:border-brand-500"
             />
+            <p className="text-[10px] text-slate-500 m-0">
+              Online activation needs a reachable Nurix portal and an issued licence key. If you are
+              offline or the portal cannot be reached, use the signed .stes-lic option below.
+            </p>
           </form>
 
           {/* Option 3: Offline .stes-req / .stes-lic Activation */}

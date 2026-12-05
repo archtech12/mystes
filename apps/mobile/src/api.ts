@@ -114,11 +114,24 @@ export async function verifyServerPairing(): Promise<void> {
   }
 }
 
-export const pinLogin = (username: string, pin: string) =>
-  stesFetch<{ token: string; user: StaffUser }>("/auth/pin-login", {
-    method: "POST",
-    body: JSON.stringify({ username, pin }),
-  });
+export const pinLogin = async (username: string, pin: string) => {
+  try {
+    return await stesFetch<{ token: string; user: StaffUser }>("/auth/pin-login", {
+      method: "POST",
+      body: JSON.stringify({ username, pin }),
+    });
+  } catch (err) {
+    // Older shop PCs only exposed the PIN-only quick login. Fall back so a
+    // phone that was paired before the upgrade can still sign staff in.
+    if ((err as Error).message === "Not Found") {
+      return stesFetch<{ token: string; user: StaffUser }>("/auth/quick-login", {
+        method: "POST",
+        body: JSON.stringify({ pin }),
+      });
+    }
+    throw err;
+  }
+};
 
 export const getSalesToday = () =>
   stesFetch<{ total_revenue: string; order_count: number }>("/reports/sales-summary?period=today");

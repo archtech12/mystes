@@ -38,13 +38,16 @@ export function Header({
   title,
   subtitle,
   right,
+  left,
 }: {
   title: string;
   subtitle?: string;
   right?: ReactNode;
+  left?: ReactNode;
 }) {
   return (
     <View style={styles.header}>
+      {left}
       <View style={{ flex: 1 }}>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {title}

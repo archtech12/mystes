@@ -30,6 +30,12 @@ class PinLoginRequest(BaseModel):
     device_id: str | None = None
 
 
+class UsernamePinLoginRequest(BaseModel):
+    username: str
+    pin: str
+    device_id: str | None = None
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -106,6 +112,26 @@ def quick_login(
     svc = UserService(db)
     try:
         user = svc.authenticate_pin(payload.pin)
+        session = svc.create_session(user.id, device_id=payload.device_id)
+        return LoginResponse(
+            token=session.token,
+            user=UserResponse.model_validate(user),
+            expires_at=session.expires_at,
+        )
+    except AuthenticationError as e:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e)) from e
+
+
+@router.post("/pin-login", response_model=LoginResponse)
+def pin_login(
+    payload: UsernamePinLoginRequest,
+    db: Session = Depends(get_db),
+    _terminal: str = Depends(require_terminal_auth),
+) -> LoginResponse:
+    """Username + PIN sign in used by the STES Mobile app."""
+    svc = UserService(db)
+    try:
+        user = svc.authenticate_username_pin(payload.username, payload.pin)
         session = svc.create_session(user.id, device_id=payload.device_id)
         return LoginResponse(
             token=session.token,
